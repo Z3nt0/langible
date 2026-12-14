@@ -1,16 +1,59 @@
 # Langible
 
-Langible is a programming language project. Its name combines **language** and
-**legible**, pronounced **LAN-juh-buhl**, like *tangible*. Langible source files
-use the `.ngbl` extension.
+**Code should be readable by the people who have to trust it.**
+
+More code is now written with AI assistants, and more of the people approving it
+are not full-time programmers. They still need to know what a program does, spot
+what a change touches, and edit it without breaking something else. Most languages
+are built for people who already read code all day: `=` both creates and changes
+values, updates hide inside expressions, and a chain of symbols can filter, reshape,
+and reorder a list in one line.
+
+I started Langible to try the opposite. Its name combines **language** and
+**legible**, pronounced **LAN-juh-buhl**, like *tangible*. The words say what is
+happening:
+
+- `let` names a value that stays the same. `var` names one that can change.
+- `set name to value` is the only way to change a `var`, so every update is visible.
+- `show` prints a value.
+- Collection steps read top to bottom, like `keep where`, `transform each`,
+  `take`, and `sort ascending`, and run in the order they are written.
+- `end` closes a block, so indentation alone never changes what a program means.
+
+Readable doesn't have to mean slow. The compiler turns `.ngbl` source into Rust and
+uses `rustc` to build native executables. Whether Langible is actually easier to
+read, review, and safely edit has not been tested with users yet, and runtime
+performance has not been benchmarked. Both are goals, not results.
+
+## What it looks like
+
+This runs today:
+
+```text
+let greeting = "Hello, Langible!"
+var message = "Before"
+set message to greeting
+show message
+```
+
+This is the planned direction for collections. It is specified but not implemented:
+
+```text
+let adjusted = from score in [72, 91, 84]
+    keep where score >= 80
+    transform each score + 5
+end
+```
+
+`adjusted` would be `[96, 89]`. The [syntax direction](docs/specs/language-syntax.md)
+lists more intended examples and the decisions still open.
+
+## Status
 
 The first compiler milestone supports text literals, `let`/`var` declarations,
-explicit `set` updates, and `show` output. It is written in Rust with Cargo and
-generates Rust source that `rustc` compiles into native executables.
-
-Descriptive collection operations and `end` blocks are the selected direction for
-later language features. Numbers, collections, blocks, and functions are not
-implemented yet. Runtime performance and human readability have not been benchmarked.
+explicit `set` updates, and `show` output. Numbers, collections, blocks, and
+functions are not implemented yet. Their contracts must be agreed before the
+compiler grows. Windows x64 is the first verified platform.
 
 ## Try it
 
@@ -36,7 +79,7 @@ cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe
 
 Existing output files are never overwritten; use a new output name for another
 build. `check` validates without invoking `rustc`. `run` compiles and executes in
-a temporary directory. Windows x64 is the first verified platform.
+a temporary directory.
 
 ## Project documents
 
@@ -48,8 +91,14 @@ a temporary directory. Windows x64 is the first verified platform.
 - [Local setup](docs/development/setup.md)
 - [Available commands](docs/development/commands.md)
 - [Verification](docs/development/testing.md)
-- [Contributor instructions](AGENTS.md)
+- [Agent and contributor instructions](AGENTS.md)
 
-Future work must settle numeric and collection contracts before implementing the
-remaining syntax examples. See the [verification guide](docs/development/testing.md)
-for the automated checks and unverified areas.
+## Contributing
+
+Contributions are welcome. Read the [contributing guide](CONTRIBUTING.md) before
+opening a pull request; language changes start as an agreed contract, not code.
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Langible is available under the [MIT License](LICENSE).

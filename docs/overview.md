@@ -22,6 +22,9 @@ are defined in the [compiler architecture](architecture/compiler.md).
 | --- | --- |
 | `README.md` | Project entry point and current status |
 | `AGENTS.md` | Project-specific contributor instructions |
+| `CONTRIBUTING.md` | Contribution workflow and ground rules |
+| `CODE_OF_CONDUCT.md` | Community standards (Contributor Covenant 2.1) |
+| `LICENSE` | MIT License |
 | `Cargo.toml` / `Cargo.lock` | Rust package, minimum version, lints, and dependency lock |
 | `src/` | Frontend, generated Rust backend, native driver, and CLI |
 | `examples/` | Runnable programs within the implemented subset |
@@ -38,7 +41,7 @@ network integrations. Rust and the platform linker are build-time requirements.
 - The first programming task Langible should support.
 - Full grammar, type system, and remaining runtime behavior.
 - Platforms beyond the verified Windows x64 target.
-- License and distribution model.
+- Distribution model. The source is licensed under MIT.
 
 The first compiler can check, build, and run text-only `.ngbl` programs. This
 implementation does not make the broader language specification complete.
