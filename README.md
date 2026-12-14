@@ -1,6 +1,8 @@
 <div align="center">
   <img src="docs/assets/langible.svg" alt="Langible" width="420">
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Rust 1.96+](https://img.shields.io/badge/rust-1.96%2B-orange?logo=rust)](docs/development/setup.md) [![Status: early development](https://img.shields.io/badge/status-early%20development-yellow)](#status) [![Platform: Windows x64](https://img.shields.io/badge/verified-Windows%20x64-lightgrey)](#status)
+
 [Getting started] | [Syntax] | [Examples] | [Documentation] | [Contributing]
 </div>
 
