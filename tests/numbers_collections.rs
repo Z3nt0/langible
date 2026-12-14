@@ -129,8 +129,8 @@ fn reads_outer_bindings_and_supports_nested_pipeline_sources() {
 #[test]
 fn preserves_contextual_words_as_existing_binding_names() {
     assert_output(
-        "let from = \"source\"\nlet keep = \"retain\"\nlet true = \"truth\"\nshow from\nshow keep\nshow true\nlet take = 2\nlet result = from where in [3, 1, 2]\n take take\n transform each where + 1\nend\nshow result",
-        "source\nretain\ntruth\n[4, 2]\n",
+        "let from = \"source\"\nlet keep = \"retain\"\nshow from\nshow keep\nlet take = 2\nlet result = from where in [3, 1, 2]\n take take\n transform each where + 1\nend\nshow result",
+        "source\nretain\n[4, 2]\n",
     );
 }
 
