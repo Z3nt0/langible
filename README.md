@@ -1,4 +1,6 @@
-# Langible
+<h1 align="center">
+  <img src="docs/assets/langible.svg" alt="Langible" width="420">
+</h1>
 
 **Code should be readable by the people who have to trust it.**
 
