@@ -36,24 +36,30 @@ set message to greeting
 show message
 ```
 
-This is the planned direction for collections. It is specified but not implemented:
+Collection pipelines also run today:
 
 ```text
 let adjusted = from score in [72, 91, 84]
     keep where score >= 80
     transform each score + 5
 end
+show adjusted
 ```
 
-`adjusted` would be `[96, 89]`. The [syntax direction](docs/specs/language-syntax.md)
-lists more intended examples and the decisions still open.
+This prints `[96, 89]`. The [numbers and collections contract](docs/specs/numbers-and-collections.md)
+defines checked arithmetic, types, stage ordering, and runtime errors. The
+[syntax direction](docs/specs/language-syntax.md) lists the broader decisions still open.
 
 ## Status
 
-The first compiler milestone supports text literals, `let`/`var` declarations,
-explicit `set` updates, and `show` output. Numbers, collections, blocks, and
-functions are not implemented yet. Their contracts must be agreed before the
-compiler grows. Windows x64 is the first verified platform.
+The compiler supports text, checked signed 64-bit integers, arithmetic and integer
+comparisons, `let`/`var` declarations, type-preserving `set` updates, and `show`.
+Eager integer lists support `keep where`, `transform each`, `take`, and
+`sort ascending`, with `end` closing each pipeline. Inputs and duplicates are
+preserved unless a stage explicitly removes occurrences.
+
+Fractions, general control flow, functions, and mutable list items remain
+unimplemented. Windows x64 is the first verified platform.
 
 ## Try it
 
@@ -62,6 +68,8 @@ Install Rust 1.96 or later and a native linker, then run:
 ```sh
 cargo run --locked --offline -- check examples/hello.ngbl
 cargo run --locked --offline -- run examples/hello.ngbl
+cargo run --locked --offline -- run examples/numbers.ngbl
+cargo run --locked --offline -- run examples/collections.ngbl
 ```
 
 The [example](examples/hello.ngbl) updates a text binding and prints:
@@ -87,6 +95,7 @@ a temporary directory.
 - [Initial scope](docs/specs/initial-scope.md)
 - [Selected syntax direction and intended examples](docs/specs/language-syntax.md)
 - [First compiler contract](docs/specs/first-compiler.md)
+- [Numbers and collections contract](docs/specs/numbers-and-collections.md)
 - [Compiler architecture](docs/architecture/compiler.md)
 - [Local setup](docs/development/setup.md)
 - [Available commands](docs/development/commands.md)

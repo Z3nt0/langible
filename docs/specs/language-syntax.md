@@ -6,12 +6,13 @@ The creator selected compact declarations, explicit `set` updates, descriptive
 collection operations, and explicit `end` blocks on 2026-12-14. These conventions
 replace the earlier alternatives discussed in chat. The creator subsequently
 selected Rust + Cargo, Rust source generation, native compilation through `rustc`,
-and `show` output. The [first compiler contract](first-compiler.md) defines the
-implemented text-only subset.
+and `show` output. The [first compiler contract](first-compiler.md) records the text
+milestone. The implemented [numbers and collections contract](numbers-and-collections.md)
+extends it with checked integers and eager integer-list pipelines.
 
 Langible source files use `.ngbl`, UTF-8 text, and LF line endings. The examples
-below specify intended results for the broader language. Numeric, collection, and
-block examples are not implemented by the first compiler.
+below are supported by the current compiler within the numeric/list contract.
+Other proposed language features remain draft.
 
 ## Goal
 
@@ -23,8 +24,8 @@ benefits remain hypotheses until evaluated with representative users.
 ## Selected output
 
 `show expression` writes the value's text representation and an LF to standard
-output. The first milestone accepts only text values. Output formatting for
-future numeric and collection types remains draft.
+output. Text is displayed directly, integers in decimal, Boolean comparison results
+as `true` or `false`, and integer lists with brackets and comma-space separators.
 
 ## Selected declarations and updates
 
@@ -44,9 +45,10 @@ set passed to passed + 1
 
 After this example, `pass_mark` is `80` and `passed` is `1`.
 
-The distinction concerns bindings. Mutation of values held by a binding, sharing,
-copying, shadowing, and changes of type require further decisions. A `let` binding
-does not by itself define deep immutability for every future value type.
+The distinction concerns bindings. Updates preserve the type inferred by the
+declaration. Current text values and integer-list elements cannot be mutated, and
+list bindings/pipelines preserve value snapshots. General sharing, ownership, and
+mutation of future value types require further decisions.
 
 ## Selected collection direction
 
@@ -60,9 +62,9 @@ Use descriptive operations whose meanings remain distinct:
 | `take N` | Retain at most the first N occurrences |
 | `sort ascending` | Put the current values in ascending order |
 
-These forms establish the direction and the examples below, rather than a complete
-query grammar. They do not reserve every word globally or define all combinations
-of operations.
+These forms are implemented for eager integer lists. Their words are contextual,
+preserving their earlier use as binding names. This is not a complete query system;
+the extension contract defines the supported grammar and stage combinations.
 
 ```text
 let adjusted = from score in [72, 91, 84]
@@ -98,20 +100,24 @@ The intended results are `[1, 3]` for `first_two_sorted` and `[1, 2]` for
 execution plan. No automatic indexing, fusion, or performance benefit is established
 by these words.
 
-The scope and meaning of the item name after transformation, sorting by a key,
-tie-breaking, lazy execution, callback effects, and invalid counts remain draft.
-First-match lookup, grouping, deduplication, and ranking also need their own
-contracts before they become language features.
+The item name denotes the current stage's integer value, including after a
+transformation. Negative take counts are runtime errors; zero gives empty and large
+counts retain the available items. Sorting is stable and ascending. Each stage
+completes before the next, including observable errors. Query item scope and the
+remaining restrictions are defined in the extension contract.
+
+Key sorting, laziness, callbacks, first-match lookup, grouping, deduplication, and
+ranking still need their own contracts before becoming language features.
 
 ## Selected block boundaries
 
 Explicit `end` closes a block. Indentation communicates nesting to readers; it does
 not determine scope. In the collection examples, the closing `end` finishes the
-collection expression.
+collection expression. General control-flow blocks remain unimplemented.
 
 Each nested block needs its own closing `end`. Missing or unmatched `end` must be
-reported as a source-level syntax error. The complete set of block-opening
-constructs, line-continuation rules, and exact grammar remain draft.
+reported as a source-level syntax error. Block forms beyond collection expressions
+and additional line-continuation rules remain draft.
 
 ## Intended acceptance cases
 
@@ -129,18 +135,18 @@ constructs, line-continuation rules, and exact grammar remain draft.
 | Remove a required `end` or add an unmatched `end` | Reject with a source-level syntax error |
 | Change indentation without changing tokens or statement boundaries | Preserve block structure |
 
-These numeric and collection examples remain specifications for future tests.
-The first milestone tests analogous binding rules using text values, as specified
-in its own contract. It does not implement the numeric or block grammar above.
+The numbers/collections acceptance suite and checked-in examples exercise these
+binding, ordering, empty-result, duplicate, and boundary rules. They do not establish
+that nontechnical users can understand or safely edit the language.
 
 ## Remaining decisions
 
-- Full grammar, identifier rules, comments, operators, precedence, and statement
-  continuation.
-- Types, annotations, numeric width and overflow, equality, and missing values.
-- Lexical scopes, shadowing, ownership, copying, value mutation, and effects.
+- Grammar beyond the implemented subset, comments, logical operators, and further
+  statement-continuation forms.
+- Additional numeric types, explicit annotations, non-integer equality, and missing values.
+- General lexical scopes, shadowing, ownership, mutable values, and effects.
 - Function declarations, parameter and return syntax, and control-flow keywords.
-- `show` formatting for value types beyond text.
+- `show` formatting for future value types.
 - The remaining collection contracts identified above.
 - Platform support beyond the verified Windows x64 compiler target.
 

@@ -9,10 +9,27 @@ pub struct Position {
 
 #[derive(Debug)]
 pub enum Diagnostic {
-    Syntax { position: Position, message: String },
-    UnknownName { position: Position, name: String },
-    ImmutableBinding { position: Position, name: String },
-    DuplicateName { position: Position, name: String },
+    Syntax {
+        position: Position,
+        message: String,
+    },
+    UnknownName {
+        position: Position,
+        name: String,
+    },
+    ImmutableBinding {
+        position: Position,
+        name: String,
+    },
+    DuplicateName {
+        position: Position,
+        name: String,
+    },
+    TypeMismatch {
+        position: Position,
+        expected: &'static str,
+        found: &'static str,
+    },
 }
 
 impl Diagnostic {
@@ -28,7 +45,8 @@ impl Diagnostic {
             Self::Syntax { position, .. }
             | Self::UnknownName { position, .. }
             | Self::ImmutableBinding { position, .. }
-            | Self::DuplicateName { position, .. } => *position,
+            | Self::DuplicateName { position, .. }
+            | Self::TypeMismatch { position, .. } => *position,
         }
     }
 }
@@ -44,6 +62,11 @@ impl fmt::Display for Diagnostic {
             ),
             Self::DuplicateName { name, .. } => {
                 write!(formatter, "name '{name}' is already declared")
+            }
+            Self::TypeMismatch {
+                expected, found, ..
+            } => {
+                write!(formatter, "expected {expected}, found {found}")
             }
         }
     }

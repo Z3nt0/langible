@@ -17,6 +17,10 @@ conventions, intended examples, and unresolved decisions. The initial repository
 setup below predates these language-design and implementation decisions. The
 [first compiler contract](first-compiler.md) defines the implemented subset.
 
+The creator later approved checked signed 64-bit integers and eager integer lists.
+The [numbers and collections contract](numbers-and-collections.md) defines this
+implemented extension and supersedes the first milestone's text-only limits.
+
 ## Starter setup
 
 Create an independent Git repository on `main`, with project documentation and
@@ -37,12 +41,14 @@ local folder as a Langible project in T3 Code.
 ## Exclusions
 
 The initial documentation starter excluded compiler work. The creator subsequently
-approved Rust + Cargo and starting implementation. The first compiler slice supports
-text declarations, updates, and output. Numeric and collection features, a language
-server, third-party dependencies, and deployment are outside that milestone.
+approved Rust + Cargo and starting implementation. The first compiler slice added
+text declarations, updates, and output; the next added checked integer expressions
+and eager list pipelines. A language server, third-party dependencies, general
+control flow, functions, and deployment remain outside the implemented scope.
 
 ## Next specification
 
-Settle numeric and collection contracts before extending the text-only compiler.
-Carry the selected syntax conventions forward; keep unresolved proposals explicitly
-draft. Human readability and native runtime performance need separate evaluation.
+Agree on the next language contract before adding further numeric types, collection
+operations, or control flow. Carry selected conventions forward; keep unresolved
+proposals explicitly draft. Human readability and runtime performance need separate
+evaluation.

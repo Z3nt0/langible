@@ -1,0 +1,13 @@
+let scores = [72, 91, 84]
+let adjusted = from score in scores
+    keep where score >= 80
+    transform each score + 5
+end
+show adjusted
+
+let smallest = from score in adjusted
+    sort ascending
+    take 2
+end
+show smallest
+show scores

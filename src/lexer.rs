@@ -3,10 +3,32 @@ use std::str::Chars;
 
 use crate::{Diagnostic, Position};
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Symbol {
+    Equals,
+    EqualEqual,
+    NotEqual,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    OpenParen,
+    CloseParen,
+    OpenBracket,
+    CloseBracket,
+    Comma,
+}
+
 pub(crate) enum TokenKind {
     Word(String),
     Text(String),
-    Equals,
+    Integer(String),
+    Symbol(Symbol),
     Newline,
     EndOfFile,
 }
@@ -31,6 +53,15 @@ impl Lexer<'_> {
             self.position.column += 1;
         }
         Some(character)
+    }
+
+    fn followed_by_equals(&mut self, single: Symbol, double: Symbol) -> Symbol {
+        if self.characters.peek() == Some(&'=') {
+            self.advance();
+            double
+        } else {
+            single
+        }
     }
 
     fn text(&mut self, start: Position) -> Result<String, Diagnostic> {
@@ -96,8 +127,46 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 lexer.advance();
                 TokenKind::Newline
             }
-            '=' => TokenKind::Equals,
+            '=' => TokenKind::Symbol(lexer.followed_by_equals(Symbol::Equals, Symbol::EqualEqual)),
+            '!' => {
+                if lexer.characters.peek() != Some(&'=') {
+                    return Err(Diagnostic::syntax(position, "expected '=' after '!'"));
+                }
+                lexer.advance();
+                TokenKind::Symbol(Symbol::NotEqual)
+            }
+            '<' => TokenKind::Symbol(lexer.followed_by_equals(Symbol::Less, Symbol::LessEqual)),
+            '>' => {
+                TokenKind::Symbol(lexer.followed_by_equals(Symbol::Greater, Symbol::GreaterEqual))
+            }
+            '+' => TokenKind::Symbol(Symbol::Plus),
+            '-' => TokenKind::Symbol(Symbol::Minus),
+            '*' => TokenKind::Symbol(Symbol::Star),
+            '/' => TokenKind::Symbol(Symbol::Slash),
+            '%' => TokenKind::Symbol(Symbol::Percent),
+            '(' => TokenKind::Symbol(Symbol::OpenParen),
+            ')' => TokenKind::Symbol(Symbol::CloseParen),
+            '[' => TokenKind::Symbol(Symbol::OpenBracket),
+            ']' => TokenKind::Symbol(Symbol::CloseBracket),
+            ',' => TokenKind::Symbol(Symbol::Comma),
+            '.' => {
+                return Err(Diagnostic::syntax(
+                    position,
+                    "fractional numbers are not supported in this milestone",
+                ));
+            }
             '"' => TokenKind::Text(lexer.text(position)?),
+            character if character.is_ascii_digit() => {
+                let mut digits = String::from(character);
+                while let Some(next) = lexer.characters.peek().copied() {
+                    if !next.is_ascii_digit() {
+                        break;
+                    }
+                    digits.push(next);
+                    lexer.advance();
+                }
+                TokenKind::Integer(digits)
+            }
             character if character.is_ascii_alphabetic() || character == '_' => {
                 let mut name = String::from(character);
                 while let Some(next) = lexer.characters.peek().copied() {
@@ -112,9 +181,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             character => {
                 return Err(Diagnostic::syntax(
                     position,
-                    format!(
-                        "unsupported character {character:?}; only text expressions are supported in this milestone"
-                    ),
+                    format!("unsupported character {character:?}"),
                 ));
             }
         };

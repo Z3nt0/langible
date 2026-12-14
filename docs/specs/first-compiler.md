@@ -2,6 +2,11 @@
 
 Status: implementation acceptance contract, 2026-12-14.
 
+This records the original text-only milestone. The implemented
+[numbers and collections extension](numbers-and-collections.md) supersedes its
+text-only expression and flat-scope restrictions while preserving its CLI and
+text-program behavior.
+
 The creator selected Rust + Cargo, Rust source generation, and native compilation
 through `rustc`. The output word is `show`.
 
