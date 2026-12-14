@@ -1,0 +1,4 @@
+let greeting = "Hello, Langible!"
+var message = "Before"
+set message to greeting
+show message

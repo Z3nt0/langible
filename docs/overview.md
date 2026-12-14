@@ -6,35 +6,39 @@ review, safely edit, and maintain code. The initial contributor is the language'
 creator. The first application use case remains open.
 
 The [selected syntax direction](specs/language-syntax.md) uses compact declarations,
-explicit `set` updates, descriptive collection operations, and `end` blocks. Its
-examples define intended outcomes without an implementation. Rust-comparable
-runtime performance is a target, not a measured result.
+explicit `set` updates, descriptive collection operations, and `end` blocks.
+The [first compiler milestone](specs/first-compiler.md) implements a text-only
+subset with `show` output. Numeric and collection examples remain unimplemented.
+Rust-comparable runtime performance is a target, not a measured result.
 
 ## Current structure
 
-This is a single repository containing the project brief, development guidance,
-and Git text-file conventions. No application framework or external dependency
-is required for this stage.
+This is a single Rust 2024 Cargo package with no application framework or
+third-party dependencies. The frontend parses and validates `.ngbl` source, then
+emits Rust. The native driver invokes `rustc` for `build` and `run`. Its boundaries
+are defined in the [compiler architecture](architecture/compiler.md).
 
 | Path | Responsibility |
 | --- | --- |
 | `README.md` | Project entry point and current status |
 | `AGENTS.md` | Project-specific contributor instructions |
+| `Cargo.toml` / `Cargo.lock` | Rust package, minimum version, lints, and dependency lock |
+| `src/` | Frontend, generated Rust backend, native driver, and CLI |
+| `examples/` | Runnable programs within the implemented subset |
+| `tests/` | CLI and native-execution acceptance tests |
 | `docs/specs/` | Scope and future language behavior specifications |
 | `docs/development/` | Setup, commands, and verification guidance |
 | `.gitattributes` | Text and line-ending conventions, including `.ngbl` files |
 
-There are no implementation modules, deployment surfaces, persistence layers,
-authentication systems, or external service integrations. Their boundaries will
-be documented if introduced.
+There are no deployment services, persistence layers, authentication systems, or
+network integrations. Rust and the platform linker are build-time requirements.
 
 ## Open decisions
 
 - The first programming task Langible should support.
 - Full grammar, type system, and remaining runtime behavior.
-- Interpreter, compiler, or another execution model.
-- Implementation language, toolchain, and supported platforms.
+- Platforms beyond the verified Windows x64 target.
 - License and distribution model.
 
-The repository remains independent of an implementation toolchain while these
-choices are resolved. It cannot yet execute `.ngbl` programs.
+The first compiler can check, build, and run text-only `.ngbl` programs. This
+implementation does not make the broader language specification complete.

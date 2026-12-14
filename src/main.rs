@@ -1,0 +1,164 @@
+use std::env;
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use langible::driver::{self, DriverError};
+use langible::{Diagnostic, compile};
+
+const USAGE: &str = "usage: langible check <source.ngbl>\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl>\n       langible --help\n       langible --version\n";
+
+enum Command {
+    Help,
+    Version,
+    Check(PathBuf),
+    Build { source: PathBuf, output: PathBuf },
+    Run(PathBuf),
+}
+
+#[derive(Debug)]
+enum CliError {
+    Usage,
+    Extension(PathBuf),
+    Read {
+        path: PathBuf,
+        source: io::Error,
+    },
+    InvalidUtf8(PathBuf),
+    Source {
+        path: PathBuf,
+        diagnostic: Diagnostic,
+    },
+    Driver(DriverError),
+    Output(io::Error),
+}
+
+impl fmt::Display for CliError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Usage => formatter.write_str(USAGE.trim_end()),
+            Self::Extension(path) => write!(
+                formatter,
+                "source file '{}' must use the .ngbl extension",
+                path.display()
+            ),
+            Self::Read { path, source } => {
+                write!(formatter, "could not read '{}': {source}", path.display())
+            }
+            Self::InvalidUtf8(path) => write!(
+                formatter,
+                "source file '{}' must contain valid UTF-8",
+                path.display()
+            ),
+            Self::Source { path, diagnostic } => {
+                let position = diagnostic.position();
+                write!(
+                    formatter,
+                    "{}:{}:{}: error: {diagnostic}",
+                    path.display(),
+                    position.line,
+                    position.column
+                )
+            }
+            Self::Driver(error) => error.fmt(formatter),
+            Self::Output(error) => write!(formatter, "could not write compiler output: {error}"),
+        }
+    }
+}
+
+impl Error for CliError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Read { source, .. } | Self::Output(source) => Some(source),
+            Self::Source { diagnostic, .. } => Some(diagnostic),
+            Self::Driver(error) => Some(error),
+            Self::Usage | Self::Extension(_) | Self::InvalidUtf8(_) => None,
+        }
+    }
+}
+
+fn arguments(args: Vec<OsString>) -> Result<Command, CliError> {
+    match args.as_slice() {
+        [command] if command == "--help" => Ok(Command::Help),
+        [command] if command == "--version" => Ok(Command::Version),
+        [command, source] if command == "check" => Ok(Command::Check(source.into())),
+        [command, source] if command == "run" => Ok(Command::Run(source.into())),
+        [command, source] if command == "build" => {
+            let source = PathBuf::from(source);
+            let output = source.with_extension(env::consts::EXE_EXTENSION);
+            Ok(Command::Build { source, output })
+        }
+        [command, source, flag, output] if command == "build" && flag == "-o" => {
+            Ok(Command::Build {
+                source: source.into(),
+                output: output.into(),
+            })
+        }
+        _ => Err(CliError::Usage),
+    }
+}
+
+fn read_program(path: &Path) -> Result<langible::CompiledProgram, CliError> {
+    if path.extension() != Some(OsStr::new("ngbl")) {
+        return Err(CliError::Extension(path.to_path_buf()));
+    }
+    let source = fs::read_to_string(path).map_err(|source| {
+        if source.kind() == io::ErrorKind::InvalidData {
+            CliError::InvalidUtf8(path.to_path_buf())
+        } else {
+            CliError::Read {
+                path: path.to_path_buf(),
+                source,
+            }
+        }
+    })?;
+    compile(&source).map_err(|diagnostic| CliError::Source {
+        path: path.to_path_buf(),
+        diagnostic,
+    })
+}
+
+fn execute(command: Command) -> Result<i32, CliError> {
+    match command {
+        Command::Help => io::stdout()
+            .lock()
+            .write_all(USAGE.as_bytes())
+            .map_err(CliError::Output)?,
+        Command::Version => writeln!(
+            io::stdout().lock(),
+            "langible {}",
+            env!("CARGO_PKG_VERSION")
+        )
+        .map_err(CliError::Output)?,
+        Command::Check(path) => {
+            read_program(&path)?;
+        }
+        Command::Build { source, output } => {
+            driver::build(&read_program(&source)?, &output).map_err(CliError::Driver)?
+        }
+        Command::Run(path) => return driver::run(&read_program(&path)?).map_err(CliError::Driver),
+    }
+    Ok(0)
+}
+
+fn main() {
+    let result = arguments(env::args_os().skip(1).collect()).and_then(execute);
+    let code = match result {
+        Ok(code) => code,
+        Err(error) => {
+            let code = if matches!(error, CliError::Usage) {
+                2
+            } else {
+                1
+            };
+            if writeln!(io::stderr().lock(), "{error}").is_err() {
+                std::process::exit(code);
+            }
+            code
+        }
+    };
+    std::process::exit(code);
+}

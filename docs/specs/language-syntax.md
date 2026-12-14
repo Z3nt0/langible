@@ -4,11 +4,14 @@ Status: selected syntax direction; incomplete language specification.
 
 The creator selected compact declarations, explicit `set` updates, descriptive
 collection operations, and explicit `end` blocks on 2026-12-14. These conventions
-replace the earlier alternatives discussed in chat. They do not select a compiler
-stack or approve compiler scaffolding.
+replace the earlier alternatives discussed in chat. The creator subsequently
+selected Rust + Cargo, Rust source generation, native compilation through `rustc`,
+and `show` output. The [first compiler contract](first-compiler.md) defines the
+implemented text-only subset.
 
 Langible source files use `.ngbl`, UTF-8 text, and LF line endings. The examples
-below specify intended results. No compiler or interpreter exists to execute them.
+below specify intended results for the broader language. Numeric, collection, and
+block examples are not implemented by the first compiler.
 
 ## Goal
 
@@ -16,6 +19,12 @@ Nontechnical people and AI-assisted programmers should be able to understand,
 review, safely edit, and maintain programs. Vocabulary should communicate changes
 to state and differences between collection operations. Readability and safe-editing
 benefits remain hypotheses until evaluated with representative users.
+
+## Selected output
+
+`show expression` writes the value's text representation and an LF to standard
+output. The first milestone accepts only text values. Output formatting for
+future numeric and collection types remains draft.
 
 ## Selected declarations and updates
 
@@ -120,8 +129,9 @@ constructs, line-continuation rules, and exact grammar remain draft.
 | Remove a required `end` or add an unmatched `end` | Reject with a source-level syntax error |
 | Change indentation without changing tokens or statement boundaries | Preserve block structure |
 
-These are specifications for future tests, not executed tests. Diagnostic text,
-error codes, and locations must be specified before their tests are implemented.
+These numeric and collection examples remain specifications for future tests.
+The first milestone tests analogous binding rules using text values, as specified
+in its own contract. It does not implement the numeric or block grammar above.
 
 ## Remaining decisions
 
@@ -130,10 +140,10 @@ error codes, and locations must be specified before their tests are implemented.
 - Types, annotations, numeric width and overflow, equality, and missing values.
 - Lexical scopes, shadowing, ownership, copying, value mutation, and effects.
 - Function declarations, parameter and return syntax, and control-flow keywords.
-- Output spelling and behaviour, including the `print` versus `show` choice.
+- `show` formatting for value types beyond text.
 - The remaining collection contracts identified above.
-- Compiler implementation language, backend, tooling, and supported platforms.
+- Platform support beyond the verified Windows x64 compiler target.
 
-Rust implementation and Rust code generation were proposed but have not been
-selected. Rust-comparable runtime performance remains a target requiring measured
-evidence. This syntax decision does not establish it.
+Rust implementation and Rust code generation are selected and implemented for the
+first milestone. Rust-comparable runtime performance remains a target requiring
+measured evidence. This implementation does not establish it.

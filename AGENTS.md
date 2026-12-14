@@ -3,11 +3,14 @@
 - The language name is Langible. Its source file extension is `.ngbl`.
 - Read [the overview](docs/overview.md), [initial scope](docs/specs/initial-scope.md),
   and [selected syntax direction](docs/specs/language-syntax.md) before implementation.
-- This repository currently contains project documentation and Git configuration
-  only. No implementation language, runtime, framework, or package manager is selected.
-- Agree on the language behavior and implementation stack before scaffolding a
-  compiler, interpreter, or toolchain. Preserve selected syntax conventions; mark
-  unresolved language features as draft.
+- The compiler uses Rust 2024 and Cargo, requires Rust 1.96 or later, and has no
+  third-party dependencies. Keep Cargo.lock versioned.
+- Read the [first compiler contract](docs/specs/first-compiler.md) and
+  [compiler architecture](docs/architecture/compiler.md) before changing compiler
+  stages or the native build driver.
+- Preserve selected syntax conventions and the Rust-generation backend. Agree on
+  new language contracts before expanding the compiler; mark unresolved features
+  as draft. The first milestone supports only text expressions.
 - Use UTF-8 text and LF line endings for `.ngbl` files. Do not assume an existing
   programming language's grammar applies to Langible.
 - Maintain [commands](docs/development/commands.md) and

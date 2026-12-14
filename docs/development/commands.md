@@ -1,6 +1,43 @@
 # Available commands
 
-Run these from the repository root:
+Run these from the repository root. Rust 1.96 or later is required.
+
+## Compiler verification
+
+Run in this order:
+
+| Command | Purpose |
+| --- | --- |
+| `cargo build --locked --offline` | Build the compiler |
+| `cargo test --locked --offline` | Run unit, integration, and documentation tests |
+| `cargo clippy --locked --offline --all-targets -- -D warnings` | Lint all targets |
+| `cargo check --locked --offline --all-targets` | Typecheck all targets |
+| `cargo fmt --check` | Verify Rust formatting |
+
+Cargo.lock is committed. There are no third-party dependencies, so these commands
+do not require registry access. The native-execution tests require `rustc` and a
+working platform linker.
+
+## Langible commands
+
+| Command | Purpose |
+| --- | --- |
+| `cargo run --locked --offline -- --help` | Display CLI usage |
+| `cargo run --locked --offline -- check examples/hello.ngbl` | Check source without invoking a native backend |
+| `cargo run --locked --offline -- run examples/hello.ngbl` | Compile and run the example in temporary storage |
+| `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
+| `cargo build --locked --offline --release` | Build an optimized Langible compiler |
+
+After the Windows build, execute `.\target\hello.exe` in PowerShell. Explicit
+outputs must have existing parent directories and must not already exist. Without
+`-o`, `build` replaces the source extension with the platform executable extension
+to choose an output name; it still refuses to overwrite an existing file.
+
+`cargo run` launches the compiler; the later `run` is Langible's own subcommand.
+See the [first compiler contract](../specs/first-compiler.md) for supported syntax
+and exit codes.
+
+## Repository checks
 
 | Command | Purpose |
 | --- | --- |
@@ -11,6 +48,5 @@ Run these from the repository root:
 | `git log -1 --format=fuller` | Inspect the latest commit and identity |
 | `git remote -v` | Inspect configured remotes |
 
-There are no configured build, test, lint, typecheck, or formatting commands. There
-is no Langible executable. Add exact commands here when an implementation stack is
-selected and its tooling is introduced.
+Structural repository checks complement the executable compiler tests. They do not
+establish human readability or runtime performance.
