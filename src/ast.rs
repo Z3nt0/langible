@@ -185,6 +185,11 @@ pub(crate) struct Function {
     pub body: Vec<Statement>,
 }
 
+pub(crate) struct Branch {
+    pub condition: Expression,
+    pub body: Vec<Statement>,
+}
+
 pub(crate) enum Statement {
     Declare {
         kind: BindingKind,
@@ -197,9 +202,8 @@ pub(crate) enum Statement {
     },
     Show(Expression),
     If {
-        condition: Expression,
-        then_body: Vec<Statement>,
-        else_body: Vec<Statement>,
+        branches: Vec<Branch>,
+        else_body: Option<Vec<Statement>>,
     },
     While {
         condition: Expression,

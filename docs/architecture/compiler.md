@@ -58,13 +58,15 @@ Signatures are collected before any body is validated, so calls may precede a
 declaration. Function bodies are validated with a fresh scope stack that excludes
 top-level bindings. The parser rejects `show`, nested functions, and top-level
 `return` by position. Return coverage is conservative: a `return`, or an `if` whose
-branches both return, ends a path; loops never do. This matches Rust's divergence
+branches all return and that ends with `else`, ends a path; loops never do. This matches Rust's divergence
 analysis, so generated functions need no fallback value.
 
 Each Langible function lowers to a Rust function returning `Result`. A trailing
 `_depth` argument counts active calls; each call site checks it before entering
 the callee and reports a source-positioned error beyond 128. Arguments are
-evaluated left to right before that check. `for each` stores its source in a local
+evaluated left to right before that check. An `if`/`else if` chain is one statement holding
+sibling branches, so it lowers to a flat Rust `else if` chain and consumes one
+nesting level at any length. `for each` stores its source in a local
 before looping, which gives the snapshot rule. `and`/`or` lower to Rust's
 short-circuiting operators.
 

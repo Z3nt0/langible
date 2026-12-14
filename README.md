@@ -80,12 +80,12 @@ Eager integer lists support `keep where`, `transform each`, `take`, and
 `sort ascending`, with `end` closing each pipeline. Inputs and duplicates are
 preserved unless a stage explicitly removes occurrences.
 
-`true`/`false` with short-circuit `and`, `or`, and `not`; `if`/`else`, `while`, and
+`true`/`false` with short-circuit `and`, `or`, and `not`; `if`/`else if`/`else`, `while`, and
 `for each` blocks with lexical scopes; and typed value functions with checked returns,
 forward calls, and recursion up to 128 active calls are also supported.
 
 Fractions, functions without a result, top-level constants inside functions,
-`else if`, and mutable list items remain unimplemented. Windows x64 is the first verified platform.
+and mutable list items remain unimplemented. Windows x64 is the first verified platform.
 
 ## Try it
 

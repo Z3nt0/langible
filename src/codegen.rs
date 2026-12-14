@@ -206,12 +206,15 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
                 updated.insert(*id);
             }
             ValidatedStatement::If {
-                then_body,
+                branches,
                 else_body,
-                ..
             } => {
-                collect_updates(then_body, updated);
-                collect_updates(else_body, updated);
+                for branch in branches {
+                    collect_updates(&branch.body, updated);
+                }
+                if let Some(body) = else_body {
+                    collect_updates(body, updated);
+                }
             }
             ValidatedStatement::While { body, .. } | ValidatedStatement::ForEach { body, .. } => {
                 collect_updates(body, updated);
@@ -262,14 +265,18 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<
                 ));
             }
             ValidatedStatement::If {
-                condition,
-                then_body,
+                branches,
                 else_body,
             } => {
-                rust.push_str(&format!("if {} {{\n", expression(condition)));
-                statements(rust, then_body, updated);
-                rust.push_str("} else {\n");
-                statements(rust, else_body, updated);
+                for (index, branch) in branches.iter().enumerate() {
+                    let keyword = if index == 0 { "if" } else { "} else if" };
+                    rust.push_str(&format!("{keyword} {} {{\n", expression(&branch.condition)));
+                    statements(rust, &branch.body, updated);
+                }
+                if let Some(body) = else_body {
+                    rust.push_str("} else {\n");
+                    statements(rust, body, updated);
+                }
                 rust.push_str("}\n");
             }
             ValidatedStatement::While { condition, body } => {

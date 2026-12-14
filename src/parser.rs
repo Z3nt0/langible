@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Expression, ExpressionKind, Function, MAX_NESTING_DEPTH, Name,
-    Parameter, Stage, Statement, Type,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, MAX_NESTING_DEPTH,
+    Name, Parameter, Stage, Statement, Type,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -52,6 +52,7 @@ impl BlockKind {
 enum BlockEnd {
     End,
     Else,
+    ElseIf,
 }
 
 struct Parser {
@@ -558,6 +559,10 @@ impl Parser {
             }
             if allow_else && self.at_word("else") {
                 self.take()?;
+                if self.at_word("if") {
+                    self.take()?;
+                    return Ok((statements, BlockEnd::ElseIf));
+                }
                 self.finish_line("expected a newline after 'else'")?;
                 return Ok((statements, BlockEnd::Else));
             }
@@ -613,18 +618,32 @@ impl Parser {
     }
 
     fn if_statement(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
-        let condition = self.expression(0, depth)?;
+        let mut branches = Vec::new();
+        let mut condition = self.expression(0, depth)?;
         self.finish_line("expected a newline after the 'if' condition")?;
-        let (then_body, ending) = self.block(BlockKind::If, opening, depth + 1, true)?;
-        let else_body = match ending {
-            BlockEnd::End => Vec::new(),
-            BlockEnd::Else => self.block(BlockKind::If, opening, depth + 1, false)?.0,
-        };
-        Ok(Statement::If {
-            condition,
-            then_body,
-            else_body,
-        })
+        loop {
+            let (body, ending) = self.block(BlockKind::If, opening, depth + 1, true)?;
+            branches.push(Branch { condition, body });
+            match ending {
+                BlockEnd::End => {
+                    return Ok(Statement::If {
+                        branches,
+                        else_body: None,
+                    });
+                }
+                BlockEnd::Else => {
+                    let (else_body, _) = self.block(BlockKind::If, opening, depth + 1, false)?;
+                    return Ok(Statement::If {
+                        branches,
+                        else_body: Some(else_body),
+                    });
+                }
+                BlockEnd::ElseIf => {
+                    condition = self.expression(0, depth)?;
+                    self.finish_line("expected a newline after the 'else if' condition")?;
+                }
+            }
+        }
     }
 
     fn while_statement(

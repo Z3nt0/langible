@@ -8,6 +8,16 @@ function passing_total(scores: List of Integer, pass_mark: Integer) returns Inte
     return total
 end function
 
+function grade(score: Integer) returns Text
+    if score >= 90
+        return "A"
+    else if score >= 80
+        return "B"
+    else
+        return "C"
+    end if
+end function
+
 function is_strong(score: Integer) returns Boolean
     return score >= 90 and not (score > 100)
 end function
@@ -19,6 +29,10 @@ let strong = from score in scores
     keep where is_strong(score)
 end from
 show strong
+
+for each score in scores
+    show grade(score)
+end for
 
 var countdown = 3
 while countdown > 0

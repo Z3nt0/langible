@@ -152,7 +152,7 @@ that nontechnical users can understand or safely edit the language.
 - Additional numeric types, binding annotations, non-integer equality, and missing values.
 - Ownership, mutable values, and effects beyond the function contract.
 - Functions without a result, output functions, top-level constant capture,
-  `else if`, `break`, and `continue`.
+  `break`, and `continue`.
 - `show` formatting for future value types.
 - The remaining collection contracts identified above.
 - Platform support beyond the verified Windows x64 compiler target.
