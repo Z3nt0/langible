@@ -62,6 +62,7 @@ pub(crate) struct Expression {
     pub kind: ExpressionKind,
     pub position: Position,
     depth: usize,
+    grouped: bool,
 }
 
 pub(crate) enum ExpressionKind {
@@ -135,7 +136,40 @@ impl Expression {
             kind,
             position,
             depth,
+            grouped: false,
         })
+    }
+
+    pub fn into_grouped(mut self) -> Self {
+        self.grouped = true;
+        self
+    }
+
+    pub fn is_ungrouped_comparison(&self) -> bool {
+        !self.grouped
+            && matches!(
+                self.kind,
+                ExpressionKind::Binary {
+                    operator: BinaryOperator::Equal
+                        | BinaryOperator::NotEqual
+                        | BinaryOperator::Less
+                        | BinaryOperator::LessEqual
+                        | BinaryOperator::Greater
+                        | BinaryOperator::GreaterEqual,
+                    ..
+                }
+            )
+    }
+
+    pub fn is_ungrouped_and(&self) -> bool {
+        !self.grouped
+            && matches!(
+                self.kind,
+                ExpressionKind::Binary {
+                    operator: BinaryOperator::And,
+                    ..
+                }
+            )
     }
 }
 

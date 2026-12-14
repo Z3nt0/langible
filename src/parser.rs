@@ -259,12 +259,19 @@ impl Parser {
             ));
         }
         let mut left = self.primary(nesting)?;
-        while let Some((operator, precedence)) = self.binary_operator() {
+        loop {
+            self.reject_division_symbol()?;
+            let Some((operator, precedence)) = self.binary_operator() else {
+                break;
+            };
             if precedence < minimum {
                 break;
             }
             let position = self.take()?.position;
             let right = self.expression(precedence + 1, nesting + 1)?;
+            if matches!(operator, BinaryOperator::Or) {
+                require_and_grouping(&left, &right, position)?;
+            }
             left = Expression::new(
                 ExpressionKind::Binary {
                     left: Box::new(left),
@@ -275,6 +282,56 @@ impl Parser {
             )?;
         }
         Ok(left)
+    }
+
+    fn reject_division_symbol(&self) -> Result<(), Diagnostic> {
+        if self.at_symbol(Symbol::Slash) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "'/' on Integer values would drop the fraction; use quotient(a, b) or remainder(a, b)",
+            ));
+        }
+        if self.at_symbol(Symbol::Percent) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "'%' is not an operator; use remainder(a, b)",
+            ));
+        }
+        Ok(())
+    }
+
+    fn integer_division(
+        &mut self,
+        name: String,
+        position: Position,
+        nesting: usize,
+    ) -> Result<ExpressionKind, Diagnostic> {
+        if !self.at_symbol(Symbol::OpenParen) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                format!("expected '(' after '{name}'; write '{name}(a, b)'"),
+            ));
+        }
+        self.take()?;
+        let arguments = self.arguments(nesting)?;
+        let found = arguments.len();
+        let [left, right] =
+            <[Expression; 2]>::try_from(arguments).map_err(|_| Diagnostic::ArgumentCount {
+                position,
+                name: name.clone(),
+                expected: 2,
+                found,
+            })?;
+        let operator = if name == "quotient" {
+            BinaryOperator::Divide
+        } else {
+            BinaryOperator::Remainder
+        };
+        Ok(ExpressionKind::Binary {
+            left: Box::new(left),
+            operator,
+            right: Box::new(right),
+        })
     }
 
     fn primary(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
@@ -295,9 +352,19 @@ impl Parser {
             }
             TokenKind::Word(text) if text == "true" => ExpressionKind::Boolean(true),
             TokenKind::Word(text) if text == "false" => ExpressionKind::Boolean(false),
-            TokenKind::Word(text) if text == "not" => ExpressionKind::Not(Box::new(
-                self.expression(NOT_OPERAND_PRECEDENCE, nesting + 1)?,
-            )),
+            TokenKind::Word(text) if text == "not" => {
+                let operand = self.expression(NOT_OPERAND_PRECEDENCE, nesting + 1)?;
+                if operand.is_ungrouped_comparison() {
+                    return Err(Diagnostic::syntax(
+                        token.position,
+                        "'not' before a comparison needs parentheses; write 'not (...)'",
+                    ));
+                }
+                ExpressionKind::Not(Box::new(operand))
+            }
+            TokenKind::Word(text) if text == "quotient" || text == "remainder" => {
+                self.integer_division(text, token.position, nesting)?
+            }
             TokenKind::Word(text) if !is_reserved(&text) => {
                 let name = Name {
                     text,
@@ -329,7 +396,7 @@ impl Parser {
                 let value = self.expression(0, nesting + 1)?;
                 self.skip_newlines()?;
                 self.require_symbol(Symbol::CloseParen, "expected ')' to close expression")?;
-                return Ok(value);
+                return Ok(value.into_grouped());
             }
             TokenKind::Symbol(Symbol::OpenBracket) => return self.list(token.position, nesting),
             TokenKind::Word(_)
@@ -652,8 +719,38 @@ impl Parser {
 fn is_reserved(word: &str) -> bool {
     matches!(
         word,
-        "let" | "var" | "set" | "to" | "show" | "end" | "true" | "false" | "not" | "and" | "or"
+        "let"
+            | "var"
+            | "set"
+            | "to"
+            | "show"
+            | "end"
+            | "true"
+            | "false"
+            | "not"
+            | "and"
+            | "or"
+            | "quotient"
+            | "remainder"
     )
+}
+
+fn require_and_grouping(
+    left: &Expression,
+    right: &Expression,
+    position: Position,
+) -> Result<(), Diagnostic> {
+    let reading = if left.is_ungrouped_and() {
+        "(... and ...) or ..."
+    } else if right.is_ungrouped_and() {
+        "... or (... and ...)"
+    } else {
+        return Ok(());
+    };
+    Err(Diagnostic::syntax(
+        position,
+        format!("mixing 'and' and 'or' needs parentheses; this reads as '{reading}'"),
+    ))
 }
 
 fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
@@ -667,9 +764,9 @@ fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
         Symbol::Plus => Some((BinaryOperator::Add, 5)),
         Symbol::Minus => Some((BinaryOperator::Subtract, 5)),
         Symbol::Star => Some((BinaryOperator::Multiply, 6)),
-        Symbol::Slash => Some((BinaryOperator::Divide, 6)),
-        Symbol::Percent => Some((BinaryOperator::Remainder, 6)),
-        Symbol::Equals
+        Symbol::Slash
+        | Symbol::Percent
+        | Symbol::Equals
         | Symbol::OpenParen
         | Symbol::CloseParen
         | Symbol::OpenBracket

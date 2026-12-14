@@ -71,8 +71,14 @@ fn quotient_and_remainder_keep_truncating_integer_behavior() {
 #[test]
 fn quotient_and_remainder_report_runtime_errors_at_the_call() {
     for (source, expected) in [
-        ("show quotient(1, 0)", "runtime error at 1:6: division by zero"),
-        ("show remainder(1, 0)", "runtime error at 1:6: division by zero"),
+        (
+            "show quotient(1, 0)",
+            "runtime error at 1:6: division by zero",
+        ),
+        (
+            "show remainder(1, 0)",
+            "runtime error at 1:6: division by zero",
+        ),
         (
             "show quotient(-9223372036854775808, -1)",
             "runtime error at 1:6: integer overflow",

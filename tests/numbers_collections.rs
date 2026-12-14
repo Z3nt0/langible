@@ -261,8 +261,9 @@ fn rejects_negative_take_counts_and_evaluates_empty_input_counts() {
 
 #[test]
 fn preserves_eager_stage_errors_and_skips_filtered_out_items() {
-    let output =
-        run("let result = from n in [0]\n transform each quotient(10, n)\n take 0\nend\nshow result");
+    let output = run(
+        "let result = from n in [0]\n transform each quotient(10, n)\n take 0\nend\nshow result",
+    );
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("division by zero"));
     assert_output(

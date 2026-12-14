@@ -2,5 +2,5 @@ var passed = 0
 set passed to passed + 1
 show passed
 show (10 + 2) * 3
-show -7 / 3
+show quotient(-7, 3)
 show 42 >= 40
