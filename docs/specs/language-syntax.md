@@ -31,6 +31,7 @@ benefits remain hypotheses until evaluated with representative users.
 `show expression` writes the value's text representation and an LF to standard
 output. Text is displayed directly, integers in decimal, Boolean comparison results
 as `true` or `false`, and integer lists with brackets and comma-space separators.
+Dictionaries use braces and quote text keys and values.
 
 ## Selected declarations and updates
 
@@ -113,6 +114,21 @@ remaining restrictions are defined in the extension contract.
 
 Key sorting, laziness, callbacks, first-match lookup, grouping, deduplication, and
 ranking still need their own contracts before becoming language features.
+
+## Dictionaries
+
+The [dictionary contract](dictionaries.md) defines insertion order, duplicate
+checks, key and value types, and snapshot iteration. Both inline and multiline
+literals support bare `end` and checked `end dictionary` labels.
+
+```text
+var scores = dictionary "Ana" to 91, "Ben" to 78 end
+set scores to scores adding "Cai" as 85
+show lookup "Cai" in scores otherwise 0
+```
+
+This prints `85`. A missing key uses the fallback. Use `scores has key "Cai"`
+to distinguish absence from an entry equal to the fallback.
 
 ## Selected block boundaries
 

@@ -14,6 +14,47 @@ pub(crate) enum Type {
     Integer,
     Boolean,
     IntegerList,
+    Dictionary(KeyType, ValueType),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum KeyType {
+    Text,
+    Integer,
+}
+
+impl KeyType {
+    pub fn kind(self) -> Type {
+        match self {
+            Self::Text => Type::Text,
+            Self::Integer => Type::Integer,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum ValueType {
+    Text,
+    Integer,
+    Boolean,
+    IntegerList,
+}
+
+impl ValueType {
+    pub fn kind(self) -> Type {
+        match self {
+            Self::Text => Type::Text,
+            Self::Integer => Type::Integer,
+            Self::Boolean => Type::Boolean,
+            Self::IntegerList => Type::IntegerList,
+        }
+    }
+}
+
+pub(crate) enum Update<T> {
+    Add(Box<T>),
+    Change(Box<T>),
+    Remove,
 }
 
 impl Type {
@@ -23,15 +64,36 @@ impl Type {
             Self::Integer => "integer",
             Self::Boolean => "boolean",
             Self::IntegerList => "integer list",
+            Self::Dictionary(KeyType::Text, ValueType::Text) => "Dictionary of Text to Text",
+            Self::Dictionary(KeyType::Text, ValueType::Integer) => "Dictionary of Text to Integer",
+            Self::Dictionary(KeyType::Text, ValueType::Boolean) => "Dictionary of Text to Boolean",
+            Self::Dictionary(KeyType::Text, ValueType::IntegerList) => {
+                "Dictionary of Text to List of Integer"
+            }
+            Self::Dictionary(KeyType::Integer, ValueType::Text) => "Dictionary of Integer to Text",
+            Self::Dictionary(KeyType::Integer, ValueType::Integer) => {
+                "Dictionary of Integer to Integer"
+            }
+            Self::Dictionary(KeyType::Integer, ValueType::Boolean) => {
+                "Dictionary of Integer to Boolean"
+            }
+            Self::Dictionary(KeyType::Integer, ValueType::IntegerList) => {
+                "Dictionary of Integer to List of Integer"
+            }
         }
     }
 
-    pub fn rust_type(self) -> &'static str {
+    pub fn rust_type(self) -> String {
         match self {
-            Self::Text => "&'static str",
-            Self::Integer => "i64",
-            Self::Boolean => "bool",
-            Self::IntegerList => "Vec<i64>",
+            Self::Text => "&'static str".into(),
+            Self::Integer => "i64".into(),
+            Self::Boolean => "bool".into(),
+            Self::IntegerList => "Vec<i64>".into(),
+            Self::Dictionary(key, value) => format!(
+                "Vec<({}, {})>",
+                key.kind().rust_type(),
+                value.kind().rust_type()
+            ),
         }
     }
 }
@@ -71,6 +133,22 @@ pub(crate) enum ExpressionKind {
     Boolean(bool),
     Name(Name),
     List(Vec<Expression>),
+    EmptyDictionary(KeyType, ValueType),
+    Dictionary(Vec<(Expression, Expression)>),
+    Lookup {
+        key: Box<Expression>,
+        source: Box<Expression>,
+        fallback: Box<Expression>,
+    },
+    HasKey {
+        source: Box<Expression>,
+        key: Box<Expression>,
+    },
+    Update {
+        source: Box<Expression>,
+        key: Box<Expression>,
+        operation: Update<Expression>,
+    },
     Negate(Box<Expression>),
     Not(Box<Expression>),
     Binary {
@@ -102,10 +180,36 @@ pub(crate) enum Stage {
 impl Expression {
     pub fn new(kind: ExpressionKind, position: Position) -> Result<Self, Diagnostic> {
         let depth = match &kind {
-            ExpressionKind::Text(_)
+            ExpressionKind::EmptyDictionary(..)
+            | ExpressionKind::Text(_)
             | ExpressionKind::Integer(_)
             | ExpressionKind::Boolean(_)
             | ExpressionKind::Name(_) => 1,
+            ExpressionKind::Dictionary(entries) => {
+                entries
+                    .iter()
+                    .map(|(k, v)| k.depth.max(v.depth))
+                    .max()
+                    .unwrap_or(0)
+                    + 1
+            }
+            ExpressionKind::Lookup {
+                key,
+                source,
+                fallback,
+            } => key.depth.max(source.depth).max(fallback.depth) + 1,
+            ExpressionKind::HasKey { source, key } => source.depth.max(key.depth) + 1,
+            ExpressionKind::Update {
+                source,
+                key,
+                operation,
+            } => {
+                let depth = match operation {
+                    Update::Add(value) | Update::Change(value) => value.depth,
+                    Update::Remove => 0,
+                };
+                source.depth.max(key.depth).max(depth) + 1
+            }
             ExpressionKind::List(items)
             | ExpressionKind::Call {
                 arguments: items, ..
@@ -149,15 +253,16 @@ impl Expression {
         !self.grouped
             && matches!(
                 self.kind,
-                ExpressionKind::Binary {
-                    operator: BinaryOperator::Equal
-                        | BinaryOperator::NotEqual
-                        | BinaryOperator::Less
-                        | BinaryOperator::LessEqual
-                        | BinaryOperator::Greater
-                        | BinaryOperator::GreaterEqual,
-                    ..
-                }
+                ExpressionKind::HasKey { .. }
+                    | ExpressionKind::Binary {
+                        operator: BinaryOperator::Equal
+                            | BinaryOperator::NotEqual
+                            | BinaryOperator::Less
+                            | BinaryOperator::LessEqual
+                            | BinaryOperator::Greater
+                            | BinaryOperator::GreaterEqual,
+                        ..
+                    }
             )
     }
 
@@ -211,6 +316,7 @@ pub(crate) enum Statement {
     },
     ForEach {
         item: Name,
+        value: Option<Name>,
         source: Expression,
         body: Vec<Statement>,
     },

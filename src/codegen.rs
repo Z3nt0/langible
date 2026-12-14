@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::ast::BinaryOperator;
+use crate::ast::{BinaryOperator, Update};
 use crate::validate::{
     BindingId, FunctionId, Type, TypedExpression, TypedStage, ValidatedFunction, ValidatedProgram,
     ValidatedStatement, Value,
@@ -12,11 +12,11 @@ use std::process::ExitCode;
 struct _NgblError {
     line: usize,
     column: usize,
-    message: &'static str,
+    message: String,
 }
 
-fn _ngbl_error(line: usize, column: usize, message: &'static str) -> _NgblError {
-    _NgblError { line, column, message }
+fn _ngbl_error(line: usize, column: usize, message: impl Into<String>) -> _NgblError {
+    _NgblError { line, column, message: message.into() }
 }
 
 fn _ngbl_checked(value: Option<i64>, line: usize, column: usize) -> Result<i64, _NgblError> {
@@ -46,6 +46,83 @@ fn _ngbl_show_list(output: &mut impl Write, values: &[i64]) -> io::Result<()> {
         write!(output, "{value}")?;
     }
     writeln!(output, "]")
+}
+
+trait _NgblField {
+    fn field(&self) -> String;
+}
+
+impl _NgblField for &str {
+    fn field(&self) -> String {
+        let mut text = String::from("\"");
+        for c in self.chars() {
+            match c {
+                '"' => text.push_str("\\\""),
+                '\\' => text.push_str("\\\\"),
+                '\n' => text.push_str("\\n"),
+                '\r' => text.push_str("\\r"),
+                '\t' => text.push_str("\\t"),
+                c => text.push(c),
+            }
+        }
+        text.push('"');
+        text
+    }
+}
+
+impl _NgblField for i64 {
+    fn field(&self) -> String { self.to_string() }
+}
+
+impl _NgblField for bool {
+    fn field(&self) -> String { self.to_string() }
+}
+
+impl _NgblField for Vec<i64> {
+    fn field(&self) -> String {
+        let items: Vec<_> = self.iter().map(i64::to_string).collect();
+        format!("[{}]", items.join(", "))
+    }
+}
+
+fn _ngbl_show_dictionary<K: _NgblField, V: _NgblField>(output: &mut impl Write, entries: &[(K,V)]) -> io::Result<()> {
+    write!(output, "{{")?;
+    for (index, (key, value)) in entries.iter().enumerate() {
+        if index != 0 {
+            write!(output, ", ")?;
+        }
+        write!(output, "{} to {}", key.field(), value.field())?;
+    }
+    writeln!(output, "}}")
+}
+
+fn _ngbl_lookup<K: Eq, V: Clone>(key: K, entries: &[(K,V)]) -> Option<V> {
+    _ngbl_index(entries, key).map(|index| entries[index].1.clone())
+}
+
+fn _ngbl_index<K: Eq, V>(entries: &[(K,V)], key: K) -> Option<usize> {
+    entries.iter().position(|(k,_)| *k == key)
+}
+
+enum _NgblUpdate<V> {
+    Add(V),
+    Change(V),
+    Remove,
+}
+
+fn _ngbl_update<K: Eq + Copy + _NgblField, V>(
+    entries: &mut Vec<(K,V)>, key: K, operation: _NgblUpdate<V>, line: usize, column: usize,
+) -> Result<(), _NgblError> {
+    match (_ngbl_index(entries, key), operation) {
+        (None, _NgblUpdate::Add(value)) => entries.push((key,value)),
+        (Some(index), _NgblUpdate::Change(value)) => entries[index].1 = value,
+        (Some(index), _NgblUpdate::Remove) => { entries.remove(index); }
+        (Some(_), _NgblUpdate::Add(_)) => return Err(_ngbl_error(line, column,
+            format!("key {} is already in the dictionary", key.field()))),
+        (None, _NgblUpdate::Change(_) | _NgblUpdate::Remove) => return Err(_ngbl_error(line, column,
+            format!("key {} is not in the dictionary", key.field()))),
+    }
+    Ok(())
 }
 
 fn _ngbl_enter(depth: usize, line: usize, column: usize) -> Result<usize, _NgblError> {
@@ -90,7 +167,7 @@ fn expression(value: &TypedExpression) -> String {
         Value::Integer(number) => format!("{number}_i64"),
         Value::Boolean(value) => format!("{value}"),
         Value::Binding(BindingId(id)) => {
-            if value.kind == Type::IntegerList {
+            if matches!(value.kind, Type::IntegerList | Type::Dictionary(..)) {
                 format!("_binding_{id}.clone()")
             } else {
                 format!("_binding_{id}")
@@ -103,6 +180,54 @@ fn expression(value: &TypedExpression) -> String {
                 let items: Vec<_> = items.iter().map(expression).collect();
                 format!("vec![{}]", items.join(", "))
             }
+        }
+        Value::Dictionary(entries) => {
+            let mut rust = format!(
+                "{{\nlet mut _entries: {} = Vec::new();\n",
+                value.kind.rust_type()
+            );
+            for (key, entry) in entries {
+                rust.push_str(&format!(
+                    "_ngbl_update(&mut _entries, {}, _NgblUpdate::Add({}), {}, {})?;\n",
+                    expression(key),
+                    expression(entry),
+                    key.position.line,
+                    key.position.column
+                ));
+            }
+            rust.push_str("_entries\n}");
+            rust
+        }
+        Value::Lookup {
+            key,
+            source,
+            fallback,
+        } => format!(
+            "(match _ngbl_lookup({}, {}) {{ Some(_value) => _value, None => {} }})",
+            expression(key),
+            reference(source),
+            expression(fallback)
+        ),
+        Value::HasKey { source, key } => format!(
+            "_ngbl_index({}, {}).is_some()",
+            reference(source),
+            expression(key)
+        ),
+        Value::Update {
+            source,
+            key,
+            operation,
+        } => {
+            let operation = match operation {
+                Update::Add(entry) => format!("Add({})", expression(entry)),
+                Update::Change(entry) => format!("Change({})", expression(entry)),
+                Update::Remove => "Remove".into(),
+            };
+            format!(
+                "{{\nlet mut _entries = {};\n_ngbl_update(&mut _entries, {}, _NgblUpdate::{operation}, {line}, {column})?;\n_entries\n}}",
+                expression(source),
+                expression(key)
+            )
         }
         Value::Negate(inner) => format!(
             "_ngbl_checked(({}).checked_neg(), {line}, {column})?",
@@ -191,7 +316,7 @@ fn collection(
     rust
 }
 
-fn list_reference(value: &TypedExpression) -> String {
+fn reference(value: &TypedExpression) -> String {
     if let Value::Binding(BindingId(id)) = value.value {
         format!("&_binding_{id}")
     } else {
@@ -256,7 +381,10 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<
                         format!("writeln!(_output, \"{{}}\", {})", expression(value))
                     }
                     Type::IntegerList => {
-                        format!("_ngbl_show_list(_output, {})", list_reference(value))
+                        format!("_ngbl_show_list(_output, {})", reference(value))
+                    }
+                    Type::Dictionary(..) => {
+                        format!("_ngbl_show_dictionary(_output, {})", reference(value))
                     }
                 };
                 rust.push_str(&format!(
@@ -286,11 +414,16 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<
             }
             ValidatedStatement::ForEach {
                 item: BindingId(item),
+                value,
                 source,
                 body,
             } => {
+                let pattern = match value {
+                    Some(BindingId(value)) => format!("(_binding_{item}, _binding_{value})"),
+                    None => format!("_binding_{item}"),
+                };
                 rust.push_str(&format!(
-                    "{{\nlet _source: Vec<i64> = {};\nfor _binding_{item} in _source {{\n",
+                    "{{\nlet _source = {};\nfor {pattern} in _source {{\n",
                     expression(source)
                 ));
                 statements(rust, body, updated);

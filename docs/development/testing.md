@@ -17,6 +17,13 @@ and snapshot preservation, contextual words, nested sources, item scopes, malfor
 syntax, nesting limits, and runtime failure positions. Runtime-error cases set
 `RUST_BACKTRACE=1` and require readable errors without Rust panic output.
 
+`tests/dictionaries.rs` covers both literal forms, typed empty values, membership,
+lazy lookup, duplicate diagnostics, checked updates, snapshot iteration, function
+boundaries, contextual names, display escaping, invalid syntax and nesting limits.
+The initial tests failed at the first entry of a multiline literal and on the
+dictionary type annotation. Run [the example](../../examples/dictionaries.ngbl)
+to see the original scores, updated roster, missing-key fallback, and qualifying name.
+
 `tests/functions_control_flow.rs` covers typed signatures and calls, forward and
 mutual recursion, the 128-call depth limit, return coverage, `if`/`while`/`for each`
 execution and snapshots, `else if` chain order and scoping, early return, lexical scopes and shadowing, parameter-only

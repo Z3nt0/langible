@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, MAX_NESTING_DEPTH,
-    Name, Parameter, Stage, Statement, Type,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType,
+    MAX_NESTING_DEPTH, Name, Parameter, Stage, Statement, Type, Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -17,6 +17,7 @@ enum BlockKind {
     While,
     For,
     From,
+    Dictionary,
 }
 
 impl BlockKind {
@@ -27,6 +28,7 @@ impl BlockKind {
             "while" => Some(Self::While),
             "for" => Some(Self::For),
             "from" => Some(Self::From),
+            "dictionary" => Some(Self::Dictionary),
             _ => None,
         }
     }
@@ -38,13 +40,14 @@ impl BlockKind {
             Self::While => "while",
             Self::For => "for",
             Self::From => "from",
+            Self::Dictionary => "dictionary",
         }
     }
 
     fn article(self) -> &'static str {
         match self {
             Self::If => "an",
-            Self::Function | Self::While | Self::For | Self::From => "a",
+            Self::Function | Self::While | Self::For | Self::From | Self::Dictionary => "a",
         }
     }
 }
@@ -171,11 +174,37 @@ impl Parser {
     }
 
     fn type_name(&mut self) -> Result<Type, Diagnostic> {
+        if self.at_word("Dictionary") {
+            let (key, value) = self.dictionary_type()?;
+            return Ok(Type::Dictionary(key, value));
+        }
+        Ok(self.value_type()?.kind())
+    }
+
+    fn dictionary_type(&mut self) -> Result<(KeyType, ValueType), Diagnostic> {
+        self.require_word("Dictionary", "expected 'Dictionary'")?;
+        self.require_word("of", "expected 'of' after 'Dictionary'")?;
+        let key = match self.front_word() {
+            Some("Text") => KeyType::Text,
+            Some("Integer") => KeyType::Integer,
+            _ => {
+                return Err(Diagnostic::syntax(
+                    self.position(),
+                    "expected Text or Integer as dictionary key type",
+                ));
+            }
+        };
+        self.take()?;
+        self.require_word("to", "expected 'to' after dictionary key type")?;
+        Ok((key, self.value_type()?))
+    }
+
+    fn value_type(&mut self) -> Result<ValueType, Diagnostic> {
         let position = self.position();
         let kind = match self.front_word() {
-            Some("Integer") => Type::Integer,
-            Some("Text") => Type::Text,
-            Some("Boolean") => Type::Boolean,
+            Some("Integer") => ValueType::Integer,
+            Some("Text") => ValueType::Text,
+            Some("Boolean") => ValueType::Boolean,
             Some("List") => {
                 self.take()?;
                 self.require_word("of", "expected 'of' after 'List'; write 'List of Integer'")?;
@@ -183,7 +212,7 @@ impl Parser {
                     "Integer",
                     "expected 'Integer' after 'List of'; other list element types are not supported",
                 )?;
-                return Ok(Type::IntegerList);
+                return Ok(ValueType::IntegerList);
             }
             _ => {
                 return Err(Diagnostic::syntax(
@@ -262,6 +291,15 @@ impl Parser {
         let mut left = self.primary(nesting)?;
         loop {
             self.reject_division_symbol()?;
+            if minimum <= 4 && self.at_word("has") && self.next_word("key") {
+                left = self.membership(left, nesting)?;
+                continue;
+            }
+            if minimum == 0 && matches!(self.front_word(), Some("adding" | "changing" | "removing"))
+            {
+                left = self.dictionary_update(left, nesting)?;
+                continue;
+            }
             let Some((operator, precedence)) = self.binary_operator() else {
                 break;
             };
@@ -335,10 +373,186 @@ impl Parser {
         })
     }
 
+    fn next_word(&self, expected: &str) -> bool {
+        matches!(self.tokens.get(1).map(|token| &token.kind), Some(TokenKind::Word(word)) if word == expected)
+    }
+
+    fn starts_key_form(&self, delimiter: &str, allow_block: bool) -> bool {
+        if self.next_word("adding") || self.next_word("changing") || self.next_word("removing") {
+            match self.tokens.get(2).map(|t| &t.kind) {
+                Some(TokenKind::Word(word)) if word == delimiter => return true,
+                Some(
+                    TokenKind::Word(_)
+                    | TokenKind::Text(_)
+                    | TokenKind::Integer(_)
+                    | TokenKind::Symbol(Symbol::Minus | Symbol::OpenParen),
+                ) => return false,
+                Some(TokenKind::Symbol(_) | TokenKind::Newline | TokenKind::EndOfFile) | None => {}
+            }
+        }
+        let tokens = self
+            .tokens
+            .iter()
+            .skip(1)
+            .skip_while(|token| allow_block && matches!(token.kind, TokenKind::Newline));
+        let mut depth = 0;
+        for (index, token) in tokens.enumerate() {
+            match &token.kind {
+                TokenKind::Symbol(symbol)
+                    if index == 0
+                        && !matches!(
+                            symbol,
+                            Symbol::Minus | Symbol::OpenParen | Symbol::OpenBracket
+                        ) =>
+                {
+                    return false;
+                }
+                TokenKind::Word(word) if index == 0 && matches!(word.as_str(), "and" | "or") => {
+                    return false;
+                }
+                TokenKind::Symbol(Symbol::OpenParen | Symbol::OpenBracket) => depth += 1,
+                TokenKind::Symbol(Symbol::CloseParen | Symbol::CloseBracket) => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
+                TokenKind::Word(word) if depth == 0 && word == delimiter && index > 0 => {
+                    return true;
+                }
+                TokenKind::Word(word)
+                    if depth == 0
+                        && matches!(
+                            word.as_str(),
+                            "let" | "set" | "var" | "show" | "end" | "to"
+                        ) =>
+                {
+                    return false;
+                }
+                TokenKind::Newline | TokenKind::Symbol(Symbol::Comma) if depth == 0 => {
+                    return false;
+                }
+                TokenKind::Word(_)
+                | TokenKind::Newline
+                | TokenKind::Symbol(_)
+                | TokenKind::Text(_)
+                | TokenKind::Integer(_)
+                | TokenKind::EndOfFile => {}
+            }
+        }
+        false
+    }
+
+    fn dictionary(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        let opening = self.take()?.position;
+        let multiline = self.at_newline();
+        self.skip_newlines()?;
+        let mut entries = Vec::new();
+        loop {
+            let key = self.expression(0, nesting + 1)?;
+            self.require_word("to", "expected 'to' after dictionary key")?;
+            let value = self.expression(0, nesting + 1)?;
+            entries.push((key, value));
+            if multiline {
+                self.finish_line("expected a newline after dictionary entry")?;
+                self.skip_newlines()?;
+            }
+            if self.at_word("end") {
+                self.close(BlockKind::Dictionary, opening)?;
+                return Expression::new(ExpressionKind::Dictionary(entries), opening);
+            }
+            if self.at_end() {
+                return Err(self.unclosed(BlockKind::Dictionary, opening));
+            }
+            if !multiline {
+                self.require_symbol(
+                    Symbol::Comma,
+                    "expected ',' or 'end' after dictionary entry",
+                )?;
+            }
+        }
+    }
+
+    fn membership(&mut self, left: Expression, nesting: usize) -> Result<Expression, Diagnostic> {
+        let position = self.take()?.position;
+        self.take()?;
+        let key = self.expression(5, nesting + 1)?;
+        Expression::new(
+            ExpressionKind::HasKey {
+                source: Box::new(left),
+                key: Box::new(key),
+            },
+            position,
+        )
+    }
+
+    fn dictionary_update(
+        &mut self,
+        source: Expression,
+        nesting: usize,
+    ) -> Result<Expression, Diagnostic> {
+        let adding = self.at_word("adding");
+        let removing = self.at_word("removing");
+        let position = self.take()?.position;
+        let key = Box::new(self.expression(1, nesting + 1)?);
+        let operation = if removing {
+            Update::Remove
+        } else if adding {
+            self.require_word("as", "expected 'as' after the key being added")?;
+            Update::Add(Box::new(self.expression(1, nesting + 1)?))
+        } else {
+            self.require_word("to", "expected 'to' after the key being changed")?;
+            Update::Change(Box::new(self.expression(1, nesting + 1)?))
+        };
+        Expression::new(
+            ExpressionKind::Update {
+                source: Box::new(source),
+                key,
+                operation,
+            },
+            position,
+        )
+    }
+
     fn primary(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        if self.at_word("dictionary") && self.starts_key_form("to", true) {
+            return self.dictionary(nesting);
+        }
+        if self.at_word("empty") && self.next_word("Dictionary") {
+            let position = self.take()?.position;
+            let (key, value) = self.dictionary_type()?;
+            return Expression::new(ExpressionKind::EmptyDictionary(key, value), position);
+        }
+        if self.at_word("lookup") && self.starts_key_form("in", false) {
+            return self.lookup(nesting);
+        }
         if self.is_collection_start() {
             return self.collection(nesting);
         }
+        self.atom(nesting)
+    }
+
+    fn lookup(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        let position = self.take()?.position;
+        let key = Box::new(self.expression(0, nesting + 1)?);
+        self.require_word("in", "expected 'in' after lookup key")?;
+        let source = Box::new(self.expression(0, nesting + 1)?);
+        self.require_word(
+            "otherwise",
+            "expected 'otherwise' and a fallback after dictionary",
+        )?;
+        let fallback = Box::new(self.expression(NEGATE_OPERAND_PRECEDENCE, nesting + 1)?);
+        Expression::new(
+            ExpressionKind::Lookup {
+                key,
+                source,
+                fallback,
+            },
+            position,
+        )
+    }
+
+    fn atom(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
         let token = self.take()?;
         let kind = match token.kind {
             TokenKind::Text(text) => ExpressionKind::Text(text),
@@ -660,11 +874,22 @@ impl Parser {
     fn for_statement(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
         self.require_word("each", "expected 'each' after 'for'")?;
         let item = self.name()?;
+        let value = if self.at_symbol(Symbol::Comma) {
+            self.take()?;
+            Some(self.name()?)
+        } else {
+            None
+        };
         self.require_word("in", "expected 'in' after the loop item name")?;
         let source = self.expression(0, depth)?;
         self.finish_line("expected a newline after the loop source")?;
         let (body, _) = self.block(BlockKind::For, opening, depth + 1, false)?;
-        Ok(Statement::ForEach { item, source, body })
+        Ok(Statement::ForEach {
+            item,
+            value,
+            source,
+            body,
+        })
     }
 
     fn statement(&mut self, depth: usize) -> Result<Statement, Diagnostic> {

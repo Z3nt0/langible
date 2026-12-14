@@ -1,10 +1,9 @@
 # Dictionaries
 
-Status: draft proposal, 2026-12-14. Not approved and not implemented. Every rule
-below is proposed; [open decisions](#open-decisions) must be resolved before tests
-or compiler work begin.
+Status: implemented language contract, 2026-12-14. All seven design decisions
+are settled.
 
-This proposal extends the implemented
+This contract extends the implemented
 [functions and control-flow contract](functions-and-control-flow.md). It adds a
 key-to-value collection that preserves Langible's existing commitments: no null
 value, value semantics, explicit updates through `set`, static types inferred for
@@ -52,8 +51,9 @@ let scores = dictionary
 end dictionary
 ```
 
-`dictionary ... end dictionary` is an expression block. Each entry is on its own
-line as `key to value`. Keys and values are expressions, evaluated top to bottom,
+`dictionary ... end dictionary` is an expression block. Write one `key to value` per line,
+or separate entries with commas on one line, as in
+`dictionary "Ana" to 91, "Ben" to 78 end`. Keys and values are expressions, evaluated top to bottom,
 key before value. Bare `end` also closes the block, consistent with other blocks.
 All keys must have one type and all values one type.
 
@@ -63,8 +63,9 @@ An empty dictionary has no entries to infer from, so it is written with its type
 var attendance = empty Dictionary of Text to Integer
 ```
 
-Duplicate keys are errors. Equal literal keys are a check error reported at the
-second key, identifying the first. Computed keys that turn out equal are a runtime
+Duplicate keys are errors. The checker reports equal literal keys at the second
+key and identifies the first, including for signed integers and equivalent
+spellings. Computed keys that turn out equal are a runtime
 error at the duplicate entry. Neither case silently keeps one value.
 
 ## Lookup and membership
@@ -121,8 +122,9 @@ end for
 over a snapshot taken before the loop, under the existing loop rules. Both names
 behave as `let`. Collection pipelines over dictionaries are out of scope.
 
-`show` displays `{"Ana" to 95, "Cai" to 85}`: braces distinguish dictionaries from
-lists, text keys and values are quoted, and the empty dictionary displays as `{}`.
+For example, `show roster` prints `{"Ana" to 95, "Cai" to 85}`. Braces distinguish
+dictionaries from lists. Text keys and values use quotes and source escapes.
+An empty dictionary displays as `{}`.
 
 ## Equality
 
@@ -139,7 +141,7 @@ Runtime errors use the existing source-positioned format and exit one:
 
 Messages name the key, for example `key "Ana" is already in the dictionary`.
 
-## Intended acceptance cases
+## Acceptance cases
 
 | Case | Expected outcome |
 | --- | --- |
@@ -159,38 +161,32 @@ Messages name the key, for example `key "Ana" is already in the dictionary`.
 | Mixed key or value types; unsupported key type | Check error |
 | Wrong fallback type | Check error |
 | `set` on a `let` dictionary | Check error |
+| Inline entries separated by commas | Same result as the block form |
+| Dictionary parameter and return, update in a copy | Caller keeps its snapshot |
+| Use dictionary words as bindings and function names | Existing programs still work |
+| Mismatched labels, missing delimiters, extra loop names, excessive nesting | Check error |
 
-These become executable tests only after the open decisions are resolved.
+## Expression and name rules
 
-## Open decisions
+All new words are contextual. `dictionary`, `empty`, `lookup`, `otherwise`, `has`,
+`key`, `adding`, `changing`, `removing`, and `as` remain available as names.
+The existing reserved word `to` stays reserved. Use the typed empty form for
+zero entries. If a key could also read as an update, group the key. For example,
+`dictionary changing -1 to 2` changes key `-1` on a binding named `dictionary`.
+Write `dictionary (changing - 1) to 2 end` to use subtraction in a literal.
 
-1. **Entry word.** `to` would appear in `set x to`, in type names, in literal
-   entries, and in `changing key to`. Alternatives for entries are `gives`, `is`, or
-   `:`. The proposal keeps `to` because each use sits in a different, fixed
-   position, but readers may find the repetition confusing.
-2. **Literal form.** The block literal matches `end` blocks but has no one-line
-   form. A one-line form such as `dictionary "Ana" to 91, "Ben" to 78 end` could be
-   added.
-3. **Update spelling.** Expression forms (`adding`, `changing`, `removing`) keep
-   `set` as the only update statement. Statement forms (`add "Cai" as 85 to roster`)
-   read more naturally but add new update statements beside `set`.
-4. **Removing a missing key.** The proposal makes it an error for symmetry with
-   `changing`. Making it a no-op is more forgiving but hides a mistaken key.
-5. **Iteration header.** `for each name, score in roster` is compact. The longer
-   `for each key name, value score in roster` states which name is which.
-6. **Key and value types.** The proposal limits keys to `Text` and `Integer`.
-   Values could later include other dictionaries.
-7. **Reserved words.** Decide which of `dictionary`, `empty`, `lookup`, `otherwise`,
-   `has`, `key`, `adding`, `changing`, `removing`, and `as` are reserved and which
-   are contextual, following the collection-word precedent.
+Membership groups like an integer comparison. Dictionary updates group after
+Boolean and arithmetic operators and apply left to right. Lookup evaluates the
+key, then the dictionary, then the fallback only on a miss. Parenthesize a
+compound fallback, as in `lookup key in scores otherwise (base + bonus)`.
+The expression `lookup key in scores otherwise 0 + 1` adds one to the result.
+The existing expression nesting limit applies throughout.
 
 ## Out of scope
 
 Pipelines over dictionaries, `keys of` and `values of` (they need text lists),
 dictionary equality, nested dictionaries, sorted dictionaries, default-value
-dictionaries, mutable references, and performance claims. Implementation must not
-depend on Rust `HashMap` iteration order; the representation is an architecture
-decision recorded when implementation is approved.
+dictionaries, mutable references, and performance claims.
 
 ## References
 

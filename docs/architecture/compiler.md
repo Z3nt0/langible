@@ -35,11 +35,21 @@ The frontend library has no process or filesystem dependency. The driver consume
 only validated generated source. `check` uses the frontend without invoking a
 backend. No source program is executed during `check` or `build`.
 
-Validated expressions carry text, integer, Boolean, or integer-list types. Generated
+Validated expressions carry text, integer, Boolean, integer-list, or dictionary types. Generated
 scalars use immutable Rust string literals, `i64`, or `bool`. Integer lists use
 `Vec<i64>`. Referenced lists are copied when an owned value is needed, while display
 borrows an existing list. Updating a `var` changes its binding without changing
 another binding's snapshot. General mutable values and ownership remain future work.
+
+[Dictionaries](../specs/dictionaries.md) lower to a vector of typed key-value
+pairs. Appending, replacing in place, and [order-preserving removal](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.remove)
+keep iteration and display deterministic without a separate index. Searches
+are linear, and checking each insertion can make literal construction quadratic.
+Lookups and membership borrow named dictionaries. A lookup copies the selected
+value and evaluates its fallback only on a miss. Updates operate on an owned
+snapshot, as do loop sources and function arguments. The validator checks
+duplicate literal keys. Generated code checks computed collisions and invalid
+updates at the source position, with escaped text keys in errors.
 
 Arithmetic lowers to checked integer methods, with explicit zero checks for division
 and remainder. Failure helpers return source-positioned errors through generated

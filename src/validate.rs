@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, Name, Stage,
-    Statement,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType, Name,
+    Stage, Statement, Update, ValueType,
 };
 use crate::{Diagnostic, Position};
 
@@ -26,6 +26,21 @@ pub(crate) enum Value {
     Boolean(bool),
     Binding(BindingId),
     List(Vec<TypedExpression>),
+    Dictionary(Vec<(TypedExpression, TypedExpression)>),
+    Lookup {
+        key: Box<TypedExpression>,
+        source: Box<TypedExpression>,
+        fallback: Box<TypedExpression>,
+    },
+    HasKey {
+        source: Box<TypedExpression>,
+        key: Box<TypedExpression>,
+    },
+    Update {
+        source: Box<TypedExpression>,
+        key: Box<TypedExpression>,
+        operation: Update<TypedExpression>,
+    },
     Negate(Box<TypedExpression>),
     Not(Box<TypedExpression>),
     Binary {
@@ -74,6 +89,7 @@ pub(crate) enum ValidatedStatement {
     },
     ForEach {
         item: BindingId,
+        value: Option<BindingId>,
         source: TypedExpression,
         body: Vec<ValidatedStatement>,
     },
@@ -124,6 +140,60 @@ fn require_type(value: &TypedExpression, expected: Type) -> Result<(), Diagnosti
             expected: expected.label(),
             found: value.kind.label(),
         });
+    }
+    Ok(())
+}
+
+fn dictionary_types(source: &TypedExpression) -> Result<(Type, Type), Diagnostic> {
+    let Type::Dictionary(key, value) = source.kind else {
+        return Err(Diagnostic::syntax(
+            source.position,
+            format!("expected dictionary, found {}", source.kind.label()),
+        ));
+    };
+    Ok((key.kind(), value.kind()))
+}
+
+#[derive(Eq, Hash, PartialEq)]
+enum LiteralKey<'a> {
+    Integer(i64),
+    Text(&'a str),
+}
+
+fn check_duplicate_keys(entries: &[(TypedExpression, TypedExpression)]) -> Result<(), Diagnostic> {
+    let mut seen = HashMap::new();
+    for (key, _) in entries {
+        let literal = match &key.value {
+            Value::Text(text) => LiteralKey::Text(text),
+            Value::Integer(n) => LiteralKey::Integer(*n),
+            Value::Negate(operand) => {
+                let Value::Integer(n) = operand.value else {
+                    continue;
+                };
+                let Some(n) = n.checked_neg() else { continue };
+                LiteralKey::Integer(n)
+            }
+            Value::Binding(_)
+            | Value::Binary { .. }
+            | Value::Call { .. }
+            | Value::Lookup { .. }
+            | Value::List(_)
+            | Value::Boolean(_)
+            | Value::Dictionary(_)
+            | Value::Update { .. }
+            | Value::HasKey { .. }
+            | Value::Not(_)
+            | Value::Collection { .. } => continue,
+        };
+        if let Some(first) = seen.insert(literal, key.position) {
+            return Err(Diagnostic::syntax(
+                key.position,
+                format!(
+                    "duplicate dictionary key, first declared at {}:{}",
+                    first.line, first.column
+                ),
+            ));
+        }
     }
     Ok(())
 }
@@ -210,12 +280,136 @@ impl Validator {
         result
     }
 
+    fn dictionary(
+        &mut self,
+        entries: Vec<(Expression, Expression)>,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let mut typed = Vec::with_capacity(entries.len());
+        let mut entries = entries.into_iter();
+        let (key, value) = entries
+            .next()
+            .expect("untyped dictionary literals contain at least one entry");
+        let key = self.expression(key)?;
+        let key_type = match key.kind {
+            Type::Text => KeyType::Text,
+            Type::Integer => KeyType::Integer,
+            Type::IntegerList | Type::Boolean | Type::Dictionary(..) => {
+                return Err(Diagnostic::syntax(
+                    key.position,
+                    "dictionary keys must be Text or Integer",
+                ));
+            }
+        };
+        let value = self.expression(value)?;
+        let value_type = match value.kind {
+            Type::Text => ValueType::Text,
+            Type::Integer => ValueType::Integer,
+            Type::Boolean => ValueType::Boolean,
+            Type::IntegerList => ValueType::IntegerList,
+            Type::Dictionary(..) => {
+                return Err(Diagnostic::syntax(
+                    value.position,
+                    "nested dictionaries are not supported",
+                ));
+            }
+        };
+        typed.push((key, value));
+        for (key, value) in entries {
+            let key = self.expression(key)?;
+            require_type(&key, key_type.kind())?;
+            let value = self.expression(value)?;
+            require_type(&value, value_type.kind())?;
+            typed.push((key, value));
+        }
+        check_duplicate_keys(&typed)?;
+        Ok((
+            Value::Dictionary(typed),
+            Type::Dictionary(key_type, value_type),
+        ))
+    }
+
+    fn dictionary_update(
+        &mut self,
+        source: Expression,
+        key: Expression,
+        operation: Update<Expression>,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let source = Box::new(self.expression(source)?);
+        let kind = source.kind;
+        let (key_type, value_type) = dictionary_types(&source)?;
+        let key = self.checked_operand(key, key_type)?;
+        let operation = match operation {
+            Update::Add(value) => Update::Add(self.checked_operand(*value, value_type)?),
+            Update::Change(value) => Update::Change(self.checked_operand(*value, value_type)?),
+            Update::Remove => Update::Remove,
+        };
+        Ok((
+            Value::Update {
+                source,
+                key,
+                operation,
+            },
+            kind,
+        ))
+    }
+
+    fn dictionary_lookup(
+        &mut self,
+        key: Expression,
+        source: Expression,
+        fallback: Expression,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let key = Box::new(self.expression(key)?);
+        let source = Box::new(self.expression(source)?);
+        let (key_type, value_type) = dictionary_types(&source)?;
+        require_type(&key, key_type)?;
+        let fallback = self.checked_operand(fallback, value_type)?;
+        Ok((
+            Value::Lookup {
+                key,
+                source,
+                fallback,
+            },
+            value_type,
+        ))
+    }
+
+    fn checked_operand(
+        &mut self,
+        operand: Expression,
+        kind: Type,
+    ) -> Result<Box<TypedExpression>, Diagnostic> {
+        let operand = self.expression(operand)?;
+        require_type(&operand, kind)?;
+        Ok(Box::new(operand))
+    }
+
     fn expression(&mut self, expression: Expression) -> Result<TypedExpression, Diagnostic> {
         let position = expression.position;
         let (value, kind) = match expression.kind {
             ExpressionKind::Text(text) => (Value::Text(text), Type::Text),
             ExpressionKind::Integer(number) => (Value::Integer(number), Type::Integer),
             ExpressionKind::Boolean(value) => (Value::Boolean(value), Type::Boolean),
+            ExpressionKind::EmptyDictionary(key, value) => {
+                (Value::Dictionary(Vec::new()), Type::Dictionary(key, value))
+            }
+            ExpressionKind::Dictionary(entries) => self.dictionary(entries)?,
+            ExpressionKind::Lookup {
+                key,
+                source,
+                fallback,
+            } => self.dictionary_lookup(*key, *source, *fallback)?,
+            ExpressionKind::HasKey { source, key } => {
+                let source = Box::new(self.expression(*source)?);
+                let (key_type, _) = dictionary_types(&source)?;
+                let key = self.checked_operand(*key, key_type)?;
+                (Value::HasKey { source, key }, Type::Boolean)
+            }
+            ExpressionKind::Update {
+                source,
+                key,
+                operation,
+            } => self.dictionary_update(*source, *key, operation)?,
             ExpressionKind::Name(name) => {
                 let binding = self.lookup(&name)?;
                 (Value::Binding(binding.id), binding.kind)
@@ -258,15 +452,13 @@ impl Validator {
                     | BinaryOperator::GreaterEqual => (Type::Integer, Type::Boolean),
                     BinaryOperator::And | BinaryOperator::Or => (Type::Boolean, Type::Boolean),
                 };
-                let left = self.expression(*left)?;
-                require_type(&left, operand)?;
-                let right = self.expression(*right)?;
-                require_type(&right, operand)?;
+                let left = self.checked_operand(*left, operand)?;
+                let right = self.checked_operand(*right, operand)?;
                 (
                     Value::Binary {
-                        left: Box::new(left),
+                        left,
                         operator,
-                        right: Box::new(right),
+                        right,
                     },
                     result,
                 )
@@ -306,56 +498,61 @@ impl Validator {
                 item,
                 source,
                 stages,
-            } => {
-                let source = self.expression(*source)?;
-                require_type(&source, Type::IntegerList)?;
-                self.require_available(&item)?;
-                let id = self.allocate_id();
-                let item_binding = Binding {
-                    id,
-                    mutability: BindingKind::Fixed,
-                    kind: Type::Integer,
-                };
-                let mut typed_stages = Vec::with_capacity(stages.len());
-                for stage in stages {
-                    let item_scope = HashMap::from([(item.text.clone(), item_binding)]);
-                    let typed = match stage {
-                        Stage::Keep(expression) => {
-                            let value =
-                                self.scoped(item_scope, |this| this.expression(expression))?;
-                            require_type(&value, Type::Boolean)?;
-                            TypedStage::Keep(value)
-                        }
-                        Stage::Transform(expression) => {
-                            let value =
-                                self.scoped(item_scope, |this| this.expression(expression))?;
-                            require_type(&value, Type::Integer)?;
-                            TypedStage::Transform(value)
-                        }
-                        Stage::Take { count, position } => {
-                            let count = self.expression(count)?;
-                            require_type(&count, Type::Integer)?;
-                            TypedStage::Take { count, position }
-                        }
-                        Stage::Sort => TypedStage::Sort,
-                    };
-                    typed_stages.push(typed);
-                }
-                (
-                    Value::Collection {
-                        item: id,
-                        source: Box::new(source),
-                        stages: typed_stages,
-                    },
-                    Type::IntegerList,
-                )
-            }
+            } => self.collection(item, *source, stages)?,
         };
         Ok(TypedExpression {
             value,
             kind,
             position,
         })
+    }
+
+    fn collection(
+        &mut self,
+        item: Name,
+        source: Expression,
+        stages: Vec<Stage>,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let source = self.expression(source)?;
+        require_type(&source, Type::IntegerList)?;
+        self.require_available(&item)?;
+        let id = self.allocate_id();
+        let item_binding = Binding {
+            id,
+            mutability: BindingKind::Fixed,
+            kind: Type::Integer,
+        };
+        let mut typed_stages = Vec::with_capacity(stages.len());
+        for stage in stages {
+            let item_scope = HashMap::from([(item.text.clone(), item_binding)]);
+            let typed = match stage {
+                Stage::Keep(expression) => {
+                    let value = self.scoped(item_scope, |this| this.expression(expression))?;
+                    require_type(&value, Type::Boolean)?;
+                    TypedStage::Keep(value)
+                }
+                Stage::Transform(expression) => {
+                    let value = self.scoped(item_scope, |this| this.expression(expression))?;
+                    require_type(&value, Type::Integer)?;
+                    TypedStage::Transform(value)
+                }
+                Stage::Take { count, position } => {
+                    let count = self.expression(count)?;
+                    require_type(&count, Type::Integer)?;
+                    TypedStage::Take { count, position }
+                }
+                Stage::Sort => TypedStage::Sort,
+            };
+            typed_stages.push(typed);
+        }
+        Ok((
+            Value::Collection {
+                item: id,
+                source: Box::new(source),
+                stages: typed_stages,
+            },
+            Type::IntegerList,
+        ))
     }
 
     fn condition(&mut self, condition: Expression) -> Result<TypedExpression, Diagnostic> {
@@ -425,13 +622,27 @@ impl Validator {
                 condition: self.condition(condition)?,
                 body: self.block(body)?,
             }),
-            Statement::ForEach { item, source, body } => {
+            Statement::ForEach {
+                item,
+                value,
+                source,
+                body,
+            } => {
                 let source = self.expression(source)?;
-                require_type(&source, Type::IntegerList)?;
                 self.scoped(HashMap::new(), |this| {
-                    let item = this.declare(item, BindingKind::Fixed, Type::Integer)?;
+                    let (item, value) = if let Some(value) = value {
+                        let (key_type, value_type) = dictionary_types(&source)?;
+                        (
+                            this.declare(item, BindingKind::Fixed, key_type)?,
+                            Some(this.declare(value, BindingKind::Fixed, value_type)?),
+                        )
+                    } else {
+                        require_type(&source, Type::IntegerList)?;
+                        (this.declare(item, BindingKind::Fixed, Type::Integer)?, None)
+                    };
                     Ok(ValidatedStatement::ForEach {
                         item,
+                        value,
                         source,
                         body: this.statements(body)?,
                     })

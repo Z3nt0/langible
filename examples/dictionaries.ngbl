@@ -1,0 +1,19 @@
+let scores = dictionary
+    "Ana" to 91
+    "Ben" to 78
+end dictionary
+
+var roster = scores
+set roster to roster adding "Cai" as 85
+set roster to roster changing "Ana" to 95
+set roster to roster removing "Ben"
+
+show scores
+show roster
+show lookup "Ben" in roster otherwise 0
+
+for each name, score in roster
+    if score >= 90
+        show name
+    end if
+end for

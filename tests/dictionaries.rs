@@ -1,0 +1,238 @@
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use langible::compile;
+
+static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+
+fn run(source: &str, stdout: &str, stderr: &str) {
+    let path = std::env::temp_dir().join(format!(
+        "langible-dictionaries-{}-{}.ngbl",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::File::create_new(&path).expect("exclusive source path");
+    fs::write(&path, source).expect("write source");
+    let output = Command::new(env!("CARGO_BIN_EXE_langible"))
+        .arg("run")
+        .arg(&path)
+        .env("RUST_BACKTRACE", "1")
+        .output()
+        .expect("run compiler");
+    fs::remove_file(path).expect("clean up source");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), stderr, "{source}");
+    assert_eq!(output.status.code(), Some(i32::from(!stderr.is_empty())));
+    assert_eq!(output.stdout, stdout.as_bytes());
+}
+
+#[test]
+fn displays_both_literal_forms_and_uses_a_lazy_typed_fallback() {
+    run(
+        r#"let scores = dictionary
+    "Ana" to 91
+    "Ben" to 78
+end dictionary
+show scores
+show dictionary "Ana" to 91, "Ben" to 78 end
+show scores has key "Ben"
+show scores has key "Zed"
+show lookup "Ana" in scores otherwise quotient(1, 0)
+show lookup "Zed" in scores otherwise 0
+show lookup "Ben" in scores otherwise 0 + 1
+show empty Dictionary of Text to Integer
+show lookup -1 in dictionary -1 to true end otherwise false
+show dictionary 1 to "a\n\"b\\c", 2 to "雪" end dictionary"#,
+        "{\"Ana\" to 91, \"Ben\" to 78}\n{\"Ana\" to 91, \"Ben\" to 78}\ntrue\nfalse\n91\n0\n79\n{}\ntrue\n{1 to \"a\\n\\\"b\\\\c\", 2 to \"雪\"}\n",
+        "",
+    );
+}
+
+#[test]
+fn preserves_copy_and_loop_snapshots_and_reinserts_at_the_end() {
+    run(
+        r#"let scores = dictionary "Ana" to 91, "Ben" to 78 end
+var roster = scores
+set roster to roster adding "Cai" as 85
+set roster to roster changing "Ana" to 95
+show roster
+set roster to roster removing "Ben" adding "Ben" as 80
+for each name, score in roster
+    show name
+    show score
+    set roster to roster removing name
+end for
+show roster
+show scores"#,
+        "{\"Ana\" to 95, \"Ben\" to 78, \"Cai\" to 85}\nAna\n95\nCai\n85\nBen\n80\n{}\n{\"Ana\" to 91, \"Ben\" to 78}\n",
+        "",
+    );
+}
+
+#[test]
+fn passes_list_valued_dictionaries_through_functions() {
+    run(
+        r#"function updated(d: Dictionary of Integer to List of Integer) returns Dictionary of Integer to List of Integer
+    return d changing 2 to [3, 4]
+end function
+var d = empty Dictionary of Integer to List of Integer
+set d to d adding 1 + 1 as [1]
+let next = updated(d)
+show d
+show next
+show lookup 2 in next otherwise []
+for each k, v in next
+    show k
+    show v
+end"#,
+        "{2 to [1]}\n{2 to [3, 4]}\n[3, 4]\n2\n[3, 4]\n",
+        "",
+    );
+}
+
+#[test]
+fn contextual_words_can_still_name_bindings_and_functions() {
+    run(
+        r#"let dictionary = 5
+show dictionary
+let key = "Ana"
+let empty = 1
+let otherwise = 2
+let has = 3
+let adding = 4
+let changing = 5
+let removing = 6
+let as = 7
+function lookup(n: Integer) returns Integer
+    return n
+end
+show lookup(dictionary - 1)
+show lookup key in dictionary key to as end otherwise empty
+show dictionary - 2"#,
+        "5\n4\n7\n3\n",
+        "",
+    );
+}
+
+#[test]
+fn reports_duplicate_literal_at_second_key_and_identifies_first() {
+    for (first, second) in [
+        ("\"Ana\"", "\"Ana\""),
+        ("01", "1"),
+        ("-2", "-02"),
+        ("-0", "0"),
+    ] {
+        let source = format!("show dictionary\n {first} to 1\n {second} to 2\nend");
+        let error = compile(&source).err().expect("duplicate key");
+        assert_eq!((error.position().line, error.position().column), (3, 2));
+        assert!(error.to_string().contains("2:2"), "{error}");
+    }
+}
+
+#[test]
+fn reports_computed_collisions_and_invalid_updates_at_the_operation() {
+    run(
+        "show dictionary\n 1 to true\n 2 - 1 to false\nend",
+        "",
+        "runtime error at 3:4: key 1 is already in the dictionary\n",
+    );
+    for (operation, message) in [
+        (
+            "adding \"A\" as 2",
+            "key \"A\" is already in the dictionary",
+        ),
+        ("changing \"B\" to 2", "key \"B\" is not in the dictionary"),
+        ("removing \"B\"", "key \"B\" is not in the dictionary"),
+    ] {
+        run(
+            &format!("let d = dictionary \"A\" to 1 end\nshow d {operation}"),
+            "",
+            &format!("runtime error at 2:8: {message}\n"),
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_types_scopes_and_syntax_before_codegen() {
+    let prefix = "let d = dictionary 1 to true end\n";
+    assert!(compile(prefix).is_ok());
+    for invalid in [
+        "show dictionary true to 1 end",
+        "show dictionary [] to 1 end",
+        "show dictionary 1 to d end",
+        "show dictionary 1 to true, 2 to 5 end",
+        "show dictionary 1 to 3, \"a\" to 5 end",
+        "show empty Dictionary of Boolean to Integer",
+        "show empty Dictionary of Text to Dictionary of Text to Integer",
+        "show lookup 1 in d otherwise 2",
+        "show lookup 1 in d otherwise missing",
+        "show lookup 1 in d",
+        "show lookup \"a\" in d otherwise false",
+        "show d has key true",
+        "show d changing 1 to 3",
+        "show d adding true as true",
+        "show d removing \"a\"",
+        "show d == d",
+        "set d to d removing 1",
+        "var copy = d\nset copy to dictionary 1 to 2 end",
+        "for each k in d\nend",
+        "for each k, v in [1]\nend",
+        "for each k, k in d\nend",
+        "for each k, v in d\n set v to true\nend",
+        "for each k, v in d\nend\nshow k",
+        "for each d, v in d\nend",
+        "show dictionary 1 to 3 end if",
+        "show dictionary 1 to 2 3 to 4 end",
+        "show dictionary\nend",
+        "show dictionary 1 to 1",
+        "show dictionary 1 to 2, end",
+        "show dictionary 1 as 4 end",
+    ] {
+        assert!(compile(&format!("{prefix}{invalid}")).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn contextual_names_work_as_operands_of_dictionary_operations() {
+    run(
+        r#"var dictionary = dictionary "a" to 2 end
+set dictionary to dictionary changing "a" to 3
+let lookup = 4
+show lookup + lookup "a" in dictionary otherwise 0
+show dictionary"#,
+        "7\n{\"a\" to 3}\n",
+        "",
+    );
+}
+
+#[test]
+fn bounds_dictionary_nesting_without_exhausting_the_stack() {
+    let prefix = "let d = dictionary 1 to 2 end\nshow ";
+    let lookup = "lookup 1 in d otherwise ";
+    assert!(compile(&format!("{prefix}{}0", lookup.repeat(127))).is_ok());
+    for source in [
+        format!("{prefix}{}0", lookup.repeat(128)),
+        format!("{prefix}d{}", " removing 1".repeat(128)),
+        format!(
+            "show {}0{}",
+            "dictionary 1 to ".repeat(128),
+            " end".repeat(128)
+        ),
+    ] {
+        let error = compile(&source).err().expect("excessive nesting");
+        assert!(error.to_string().contains("nesting"), "{error}");
+    }
+}
+
+#[test]
+fn distinguishes_computed_keys_from_chained_updates_on_contextual_names() {
+    run(
+        r#"let changing = 3
+var dictionary = dictionary changing + 1 to "old" end
+set dictionary to dictionary adding 5 as "second" changing 4 to "new"
+show lookup changing + 1 in dictionary otherwise "missing"
+show dictionary"#,
+        "new\n{4 to \"new\", 5 to \"second\"}\n",
+        "",
+    );
+}

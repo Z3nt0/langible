@@ -8,13 +8,15 @@
 - Read the [first compiler contract](docs/specs/first-compiler.md),
   [numbers and collections contract](docs/specs/numbers-and-collections.md),
   [functions and control-flow contract](docs/specs/functions-and-control-flow.md),
-  [readability revisions](docs/specs/readability-revisions.md), and
-  [compiler architecture](docs/architecture/compiler.md) before changing compiler
+  [readability revisions](docs/specs/readability-revisions.md),
+  [dictionary contract](docs/specs/dictionaries.md),
+  and [compiler architecture](docs/architecture/compiler.md) before changing compiler
   stages or the native build driver.
 - Preserve selected syntax conventions and the Rust-generation backend. Agree on
   new language contracts before expanding the compiler; mark unresolved features
   as draft. The compiler supports text, checked 64-bit integers, comparisons, Booleans,
-  eager integer lists, typed value functions, and `if`/`else if`/`else`, `while`, and `for each` blocks;
+  eager integer lists, ordered dictionaries, typed value functions,
+  and `if`/`else if`/`else`, `while`, and `for each` blocks;
   broader language features remain unimplemented.
 - Use UTF-8 text and LF line endings for `.ngbl` files. Do not assume an existing
   programming language's grammar applies to Langible.

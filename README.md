@@ -84,6 +84,16 @@ cannot `show`, so everything a function depends on appears in its first line. Th
 defines scopes, return checking, and recursion limits. The
 [syntax direction](docs/specs/language-syntax.md) lists the broader decisions still open.
 
+[Dictionaries](docs/specs/dictionaries.md) keep entries in insertion order.
+
+```text
+var scores = dictionary "Ana" to 91, "Ben" to 78 end
+set scores to scores adding "Cai" as 85
+show lookup "Cai" in scores otherwise 0
+```
+
+This prints `85`. If the name is missing, the lookup returns `0`.
+
 ## Status
 
 The compiler supports text, checked signed 64-bit integers, arithmetic and integer
@@ -109,6 +119,7 @@ cargo run --locked --offline -- run examples/hello.ngbl
 cargo run --locked --offline -- run examples/numbers.ngbl
 cargo run --locked --offline -- run examples/collections.ngbl
 cargo run --locked --offline -- run examples/functions.ngbl
+cargo run --locked --offline -- run examples/dictionaries.ngbl
 ```
 
 The [example](examples/hello.ngbl) updates a text binding and prints:
@@ -135,6 +146,7 @@ a temporary directory.
 - [Selected syntax direction and intended examples](docs/specs/language-syntax.md)
 - [First compiler contract](docs/specs/first-compiler.md)
 - [Numbers and collections contract](docs/specs/numbers-and-collections.md)
+- [Dictionary contract](docs/specs/dictionaries.md)
 - [Compiler architecture](docs/architecture/compiler.md)
 - [Local setup](docs/development/setup.md)
 - [Available commands](docs/development/commands.md)

@@ -12,8 +12,8 @@ The [numbers and collections extension](specs/numbers-and-collections.md) adds
 checked 64-bit arithmetic, integer comparisons, and eager integer-list pipelines.
 The approved [readability revisions](specs/readability-revisions.md) replace
 integer `/` and `%` with `quotient` and `remainder` and require explicit Boolean
-grouping. The [dictionaries](specs/dictionaries.md) proposal is a draft awaiting
-approval.
+grouping. The [dictionary contract](specs/dictionaries.md) adds ordered key-value pairs,
+explicit updates, and lookups with a required fallback.
 Rust-comparable runtime performance is a target, not a measured result.
 
 ## Current structure
@@ -49,5 +49,5 @@ network integrations. Rust and the platform linker are build-time requirements.
 - Distribution model. The source is licensed under MIT.
 
 The compiler can check, build, and run `.ngbl` programs using text, integers,
-comparison results, and integer lists. The broader language specification remains
+Booleans, integer lists, and dictionaries. The broader language specification remains
 incomplete.
