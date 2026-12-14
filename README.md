@@ -1,6 +1,14 @@
-<h1 align="center">
+<div align="center">
   <img src="docs/assets/langible.svg" alt="Langible" width="420">
-</h1>
+
+[Getting started] | [Syntax] | [Examples] | [Documentation] | [Contributing]
+</div>
+
+[Getting started]: #try-it
+[Syntax]: docs/specs/language-syntax.md
+[Examples]: examples
+[Documentation]: docs/overview.md
+[Contributing]: CONTRIBUTING.md
 
 **Code should be readable by the people who have to trust it.**
 
