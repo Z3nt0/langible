@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Expression, ExpressionKind, Function, Name, Stage, Statement,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, Name, Stage,
+    Statement,
 };
 use crate::{Diagnostic, Position};
 
@@ -64,9 +65,8 @@ pub(crate) enum ValidatedStatement {
     },
     Show(TypedExpression),
     If {
-        condition: TypedExpression,
-        then_body: Vec<ValidatedStatement>,
-        else_body: Vec<ValidatedStatement>,
+        branches: Vec<ValidatedBranch>,
+        else_body: Option<Vec<ValidatedStatement>>,
     },
     While {
         condition: TypedExpression,
@@ -78,6 +78,11 @@ pub(crate) enum ValidatedStatement {
         body: Vec<ValidatedStatement>,
     },
     Return(TypedExpression),
+}
+
+pub(crate) struct ValidatedBranch {
+    pub condition: TypedExpression,
+    pub body: Vec<ValidatedStatement>,
 }
 
 pub(crate) struct ValidatedFunction {
@@ -127,10 +132,12 @@ fn always_returns(statements: &[ValidatedStatement]) -> bool {
     statements.iter().any(|statement| match statement {
         ValidatedStatement::Return(_) => true,
         ValidatedStatement::If {
-            then_body,
+            branches,
             else_body,
-            ..
-        } => always_returns(then_body) && always_returns(else_body),
+        } => {
+            else_body.as_deref().is_some_and(always_returns)
+                && branches.iter().all(|branch| always_returns(&branch.body))
+        }
         ValidatedStatement::Declare { .. }
         | ValidatedStatement::Set { .. }
         | ValidatedStatement::Show(_)
@@ -398,14 +405,22 @@ impl Validator {
             }
             Statement::Show(value) => Ok(ValidatedStatement::Show(self.expression(value)?)),
             Statement::If {
-                condition,
-                then_body,
+                branches,
                 else_body,
-            } => Ok(ValidatedStatement::If {
-                condition: self.condition(condition)?,
-                then_body: self.block(then_body)?,
-                else_body: self.block(else_body)?,
-            }),
+            } => {
+                let mut validated = Vec::with_capacity(branches.len());
+                for Branch { condition, body } in branches {
+                    validated.push(ValidatedBranch {
+                        condition: self.condition(condition)?,
+                        body: self.block(body)?,
+                    });
+                }
+                let else_body = else_body.map(|body| self.block(body)).transpose()?;
+                Ok(ValidatedStatement::If {
+                    branches: validated,
+                    else_body,
+                })
+            }
             Statement::While { condition, body } => Ok(ValidatedStatement::While {
                 condition: self.condition(condition)?,
                 body: self.block(body)?,

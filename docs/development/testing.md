@@ -19,7 +19,7 @@ syntax, nesting limits, and runtime failure positions. Runtime-error cases set
 
 `tests/functions_control_flow.rs` covers typed signatures and calls, forward and
 mutual recursion, the 128-call depth limit, return coverage, `if`/`while`/`for each`
-execution and snapshots, early return, lexical scopes and shadowing, parameter-only
+execution and snapshots, `else if` chain order and scoping, early return, lexical scopes and shadowing, parameter-only
 dependencies, the no-`show` rule, Boolean precedence and short circuiting, reserved
 words, checked block labels, list copying across calls, and nesting limits. It also
 checks programs at the maximum nesting depth through the CLI. That test reproduced

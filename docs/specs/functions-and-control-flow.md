@@ -48,7 +48,7 @@ remain available. Indentation formats source but does not create scope.
 
 ## `else if` chains
 
-Status: approved 2026-12-14; implementation pending.
+Status: implemented 2026-12-14.
 
 ```text
 function grade(score: Integer) returns Text
@@ -91,8 +91,9 @@ end function
 - `while condition ... end while` checks a Boolean condition before every iteration;
   an initially false condition executes no statements. There is no iteration limit.
   Recursion limits do not make loops terminate.
-- `if condition ... else ... end if` executes only the selected branch. Its condition
-  must be Boolean; integers, text, and lists are not implicitly true or false.
+- `if condition ... else if condition ... else ... end if` executes only the
+  selected branch. Every condition must be Boolean; integers, text, and lists are
+  not implicitly true or false.
 
 Loop bodies may contain `set` and, where the surrounding context permits them,
 `show` and early `return`. A loop inside a function inherits that function's output
