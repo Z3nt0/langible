@@ -145,7 +145,7 @@ fn rejects_invalid_programs_before_invoking_the_backend() {
         ("let name \"a\"", "expected '='"),
         ("set name = \"a\"", "expected 'to'"),
         ("show", "expected a text literal or name"),
-        ("show 42", "only text expressions"),
+        ("show 4.2", "fractional numbers"),
         ("end", "unexpected 'end'"),
     ];
     for (text, expected) in cases {
