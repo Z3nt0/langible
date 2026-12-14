@@ -1,8 +1,14 @@
 # Project overview
 
-Langible is a new programming language intended to use `.ngbl` source files. The
-initial contributor is the language's creator. The target audience, use cases,
-and language features remain open design decisions.
+Langible is a new programming language intended to use `.ngbl` source files. It
+targets nontechnical people and AI-assisted programmers who need to understand,
+review, safely edit, and maintain code. The initial contributor is the language's
+creator. The first application use case remains open.
+
+The [selected syntax direction](specs/language-syntax.md) uses compact declarations,
+explicit `set` updates, descriptive collection operations, and `end` blocks. Its
+examples define intended outcomes without an implementation. Rust-comparable
+runtime performance is a target, not a measured result.
 
 ## Current structure
 
@@ -24,12 +30,11 @@ be documented if introduced.
 
 ## Open decisions
 
-- Intended users and the first programming task Langible should support.
-- Syntax, type system, and runtime behavior.
+- The first programming task Langible should support.
+- Full grammar, type system, and remaining runtime behavior.
 - Interpreter, compiler, or another execution model.
 - Implementation language, toolchain, and supported platforms.
 - License and distribution model.
 
-Keeping the starter independent of a toolchain avoids committing to these choices
-before the language's goals are defined. It also means this repository cannot yet
-execute `.ngbl` programs.
+The repository remains independent of an implementation toolchain while these
+choices are resolved. It cannot yet execute `.ngbl` programs.

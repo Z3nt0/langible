@@ -18,7 +18,19 @@ demonstrate that any Langible program can execute.
 
 ## Future implementation tests
 
-When language behavior and the toolchain are selected, derive executable tests
-from the agreed examples and error cases before implementing them. Cover source
-handling, valid-program output, and useful diagnostics for invalid input. Record
-the resulting commands in [the command reference](commands.md).
+The [syntax specification](../specs/language-syntax.md) includes intended acceptance
+cases for binding updates, rejected updates, ordered collection operations,
+duplicate preservation, empty results, and block boundaries. None has been executed.
+
+When the remaining language behavior and toolchain are selected, derive executable
+tests from those cases before implementing them. Cover source handling,
+valid-program results, and useful diagnostics for invalid input. Record the resulting
+commands in [the command reference](commands.md).
+
+## Human evaluation
+
+Structural document checks do not show that the syntax is easier to understand or
+edit. A future evaluation should include nontechnical users with varied English
+reading proficiency and measure output prediction, mutation identification,
+targeted edits, defect detection, repair correctness, and confidence. The protocol
+and participant study remain unperformed.

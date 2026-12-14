@@ -5,6 +5,14 @@
 - Create a new project named Langible.
 - Use `.ngbl` as the language's source file extension.
 - Use the creator's Z3nt0 Git identity.
+- Support a design goal of understandable, reviewable, and safely editable code for
+  nontechnical people and AI-assisted programmers.
+- Use compact `let`/`var` declarations, explicit `set` updates, descriptive
+  collection operations, and `end` blocks as the selected syntax direction.
+
+The [language syntax specification](language-syntax.md) records these selected
+conventions, intended examples, and unresolved decisions. The initial repository
+setup below predates this language-design decision.
 
 ## Starter setup
 
@@ -24,12 +32,14 @@ local folder as a Langible project in T3 Code.
 
 ## Exclusions
 
-The starter does not define language syntax or semantics, select an implementation
-stack, install dependencies, implement a compiler or interpreter, add a language
-server, or configure deployment.
+The current work records language-design decisions without selecting an
+implementation stack, installing dependencies, implementing a compiler or
+interpreter, adding a language server, or configuring deployment. The full grammar
+and remaining semantics are still open.
 
 ## Next specification
 
-Define the intended users, first use case, a representative `.ngbl` program,
-expected output, and invalid-input behavior before implementation. Treat proposed
-syntax as draft until selected by the creator.
+Choose the first use case and implementation stack. Complete the grammar and
+semantics needed for a representative `.ngbl` program, including expected output
+and invalid-input behavior, before implementation. Carry the selected syntax
+conventions forward; keep unresolved proposals explicitly draft.
