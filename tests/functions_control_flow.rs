@@ -449,3 +449,119 @@ fn checks_programs_at_the_maximum_nesting_depth_through_the_cli() {
         assert!(output.stderr.is_empty());
     }
 }
+
+#[test]
+fn selects_the_first_true_branch_of_an_else_if_chain() {
+    assert_output(
+        "function grade(score: Integer) returns Text\n if score >= 90\n  return \"A\"\n else if score >= 80\n  return \"B\"\n else if score >= 70\n  return \"C\"\n else\n  return \"F\"\n end if\nend function\nshow grade(95)\nshow grade(85)\nshow grade(75)\nshow grade(10)\nfor each n in [1, 2, 3]\n if n == 1\n  show \"one\"\n else if n == 2\n  show \"two\"\n end\nend for",
+        "A\nB\nC\nF\none\ntwo\n",
+    );
+}
+
+#[test]
+fn evaluates_else_if_conditions_in_order_and_skips_later_ones() {
+    assert_output(
+        "if false\n show 1\nelse if true\n show \"second\"\nelse if quotient(1, 0) > 0\n show 3\nelse\n show quotient(1, 0)\nend if\nif 1 > 2\n show 1\nelse if 2 > 3\n show 2\nend if\nshow \"done\"",
+        "second\ndone\n",
+    );
+    assert_runtime_error(
+        "if false\n show 1\nelse if quotient(1, 0) > 0\n show 2\nend if",
+        "runtime error at 3:9: division by zero",
+    );
+}
+
+#[test]
+fn gives_each_else_if_branch_its_own_scope() {
+    assert_output(
+        "if false\n let local = 1\n show local\nelse if true\n let local = 2\n show local\nelse\n let local = 3\n show local\nend if\nlet local = 4\nshow local",
+        "2\n4\n",
+    );
+    for (source, expected) in [
+        (
+            "if false\nelse if true\n let hidden = 1\nend if\nshow hidden",
+            "unknown name",
+        ),
+        (
+            "let n = 1\nif false\nelse if true\n let n = 2\nend if",
+            "already declared",
+        ),
+        ("if false\nelse if 1\nend if", "expected boolean"),
+        ("if true\nelse if missing\nend if", "unknown name"),
+    ] {
+        assert_rejected(source, expected);
+    }
+}
+
+#[test]
+fn requires_a_final_else_for_else_if_return_coverage() {
+    for (source, expected) in [
+        (
+            "function f(n: Integer) returns Integer\n if n > 0\n  return 1\n else if n < 0\n  return 2\n end if\nend function",
+            "may finish without returning",
+        ),
+        (
+            "function f(n: Integer) returns Integer\n if n > 0\n  return 1\n else if n < 0\n  let x = 2\n else\n  return 3\n end if\nend function",
+            "may finish without returning",
+        ),
+    ] {
+        assert_rejected(source, expected);
+    }
+}
+
+#[test]
+fn rejects_malformed_else_if_chains_and_mislabelled_endings() {
+    let error = compile("if true\n show 1\nelse if false\n show 2\nend while")
+        .err()
+        .expect("a mismatched ending must fail");
+    assert_eq!((error.position().line, error.position().column), (5, 1));
+    assert!(
+        error
+            .to_string()
+            .contains("this 'end while' closes an 'if' opened at 1:1"),
+        "{error}"
+    );
+    for (source, expected) in [
+        ("if true\nelse\nelse if false\nend if", "unexpected 'else'"),
+        (
+            "if true\nelse if\nend if",
+            "expected a text literal or name",
+        ),
+        (
+            "if true\nelse if false show 1\nend if",
+            "expected a newline",
+        ),
+        (
+            "if true\nelse if false\n show 1",
+            "expected 'end' to close 'if'",
+        ),
+        ("else if true\nend if", "unexpected 'else'"),
+        (
+            "if true\nelse\n if false\n  show 1\nend if",
+            "expected 'end' to close 'if'",
+        ),
+    ] {
+        assert_rejected(source, expected);
+    }
+    assert_output("if false\nelse\n if true\n  show 1\n end if\nend if", "1\n");
+}
+
+#[test]
+fn long_else_if_chains_do_not_consume_the_nesting_budget() {
+    let branches: String = (1..=300)
+        .map(|value| format!("else if n == {value}\n show {value}\n"))
+        .collect();
+    let chain = format!("let n = 300\nif n == 0\n show 0\n{branches}end if");
+    assert_output(&chain, "300\n");
+    let nested = format!(
+        "{}if false\n{}else\n show 1\nend if\n{}",
+        "if true\n".repeat(126),
+        "else if false\n".repeat(200),
+        "end if\n".repeat(126)
+    );
+    let output = invoke("check", &nested, false);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

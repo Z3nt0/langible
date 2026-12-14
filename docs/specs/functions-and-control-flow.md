@@ -42,9 +42,41 @@ closes exactly the innermost open block. A label must match that block; it canno
 skip intervening blocks. Report the closing position and identify the opening
 position, for example, `this 'end for' closes an 'if' opened at 4:9`.
 
-`end if` closes the whole conditional, including its `else` branch. This slice
-uses `else`, without `otherwise` or `else if`; nested conditionals
+`end if` closes the whole conditional, including its `else` branch and any
+[`else if` branches](#else-if-chains). `otherwise` is not supported; nested conditionals
 remain available. Indentation formats source but does not create scope.
+
+## `else if` chains
+
+Status: approved 2026-12-14; implementation pending.
+
+```text
+function grade(score: Integer) returns Text
+    if score >= 90
+        return "A"
+    else if score >= 80
+        return "B"
+    else
+        return "C"
+    end if
+end function
+```
+
+- One closing `end`, or `end if`, closes the whole `if ... else if ... else` chain.
+  A mismatched label reports the position of the opening `if`.
+- `else if` is written on one line. `else` followed by `if` on the next line is an
+  `if` nested inside the `else` branch, which needs its own closing `end`.
+- Conditions are evaluated top to bottom, each at most once, and only the first
+  branch whose condition is true executes. Conditions after it are not evaluated, so
+  they cannot produce runtime errors; they must still pass name and type checking.
+  Every condition must be Boolean.
+- The final `else` is optional and must come last. `else` or `else if` after a
+  final `else` is rejected as an unexpected `else`. Each branch has its own scope.
+- A chain establishes return coverage only when it ends with `else` and every
+  branch returns.
+- A chain is a sequence of sibling branches, not nested blocks: it consumes one
+  level of the nesting budget regardless of length, and has no length limit.
+- `otherwise`, `elif`, and multi-way `when`/`match` forms are out of scope.
 
 ## Collection expressions and statement loops
 
