@@ -10,6 +10,9 @@ explicit `set` updates, descriptive collection operations, and `end` blocks.
 The [first compiler milestone](specs/first-compiler.md) established text output.
 The [numbers and collections extension](specs/numbers-and-collections.md) adds
 checked 64-bit arithmetic, integer comparisons, and eager integer-list pipelines.
+Draft proposals for [dictionaries](specs/dictionaries.md) and
+[readability revisions](specs/readability-revisions.md) to division and Boolean
+grouping await approval and are not implemented.
 Rust-comparable runtime performance is a target, not a measured result.
 
 ## Current structure
