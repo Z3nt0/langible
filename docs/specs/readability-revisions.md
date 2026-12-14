@@ -1,11 +1,12 @@
 # Readability revisions
 
-Status: draft proposal, 2026-12-14. Not approved and not implemented. Both
-proposals change implemented contracts, so their existing tests would change. Per
-project rules, that test change is a separate, reviewed specification step, made
-before implementation, not a relaxation to make an implementation pass.
+Status: approved contract, 2026-12-14. The creator approved R1 and R2. Both
+change implemented contracts, so existing tests changed with them. Per project
+rules, the test change was a separate specification step made before
+implementation, not a relaxation to make an implementation pass.
+`tests/readability_revisions.rs` encodes the acceptance cases below.
 
-These proposals address two risks found when reviewing the current syntax against
+These revisions address two risks found when reviewing the current syntax against
 novice-programming research. Each section states the current rule, the proposed
 rule, and the migration.
 
@@ -24,7 +25,7 @@ result is a silently wrong answer, not an error. Python 3 replaced truncating
 integer `/` for this reason (PEP 238). Novice misconception studies identify
 mathematical prior knowledge as a recurring source of errors.
 
-### Proposed rule
+### Rule
 
 - `/` and `%` on integers become check errors. The diagnostic names the
   replacement, for example
@@ -69,7 +70,7 @@ as `OR`, and that they place `NOT` inconsistently. The researchers advise
 languages not to rely on implicit Boolean precedence. A reader cannot recover
 Langible's precedence table from English.
 
-### Proposed rule
+### Rule
 
 1. Mixing `and` and `or` in one expression without parentheses is a check error.
    `a and b and c` and `a or b or c` remain valid. `a or b and c` must be written
@@ -79,8 +80,9 @@ Langible's precedence table from English.
 3. The precedence table is unchanged. These rules only reject forms whose meaning
    depends on it.
 
-The diagnostics show the parenthesized form the current precedence would choose,
-so fixing an error never changes a program's meaning.
+The diagnostics state the grouping the current precedence chooses, for example
+`this reads as '... or (... and ...)'`, so adding the suggested parentheses never
+changes a program's meaning.
 
 ### Migration
 
@@ -94,14 +96,17 @@ Short-circuit behavior and its tests are unchanged.
 
 | Case | Expected outcome |
 | --- | --- |
-| `show 7 / 2` | Check error naming `quotient` and `remainder` |
+| `show 7 / 2` | Check error naming `quotient(a, b)` and `remainder(a, b)` |
+| `show 7 % 2` | Check error naming `remainder(a, b)` |
+| `quotient(1)`, `quotient(true, 1)`, bare `quotient` | Check errors: arity, type, missing `(` |
 | `show quotient(7, 2)` and `show remainder(-7, 2)` | `3` and `-1` |
 | `quotient(1, 0)` | Source-positioned runtime error |
 | `let quotient = 1` | Check error: reserved name |
-| `true or false and false` | Check error suggesting `true or (false and false)` |
+| `true or false and false` | Check error: reads as `... or (... and ...)` |
+| `true and false or true` | Check error: reads as `(... and ...) or ...` |
 | `true or (false and false)` | `true` |
 | `a and b and c`, `a or b or c` | Accepted |
-| `not score >= 80` | Check error suggesting `not (score >= 80)` |
+| `not score >= 80` | Check error: write `not (...)` |
 | `not (score >= 80)`, `not passed` | Accepted |
 
 ## Further candidates

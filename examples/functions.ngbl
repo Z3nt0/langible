@@ -9,7 +9,7 @@ function passing_total(scores: List of Integer, pass_mark: Integer) returns Inte
 end function
 
 function is_strong(score: Integer) returns Boolean
-    return score >= 90 and not score > 100
+    return score >= 90 and not (score > 100)
 end function
 
 let scores = [72, 91, 84]
