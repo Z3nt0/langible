@@ -30,6 +30,20 @@ pub enum Diagnostic {
         expected: &'static str,
         found: &'static str,
     },
+    UnknownFunction {
+        position: Position,
+        name: String,
+    },
+    ArgumentCount {
+        position: Position,
+        name: String,
+        expected: usize,
+        found: usize,
+    },
+    MissingReturn {
+        position: Position,
+        name: String,
+    },
 }
 
 impl Diagnostic {
@@ -46,7 +60,10 @@ impl Diagnostic {
             | Self::UnknownName { position, .. }
             | Self::ImmutableBinding { position, .. }
             | Self::DuplicateName { position, .. }
-            | Self::TypeMismatch { position, .. } => *position,
+            | Self::TypeMismatch { position, .. }
+            | Self::UnknownFunction { position, .. }
+            | Self::ArgumentCount { position, .. }
+            | Self::MissingReturn { position, .. } => *position,
         }
     }
 }
@@ -68,6 +85,20 @@ impl fmt::Display for Diagnostic {
             } => {
                 write!(formatter, "expected {expected}, found {found}")
             }
+            Self::UnknownFunction { name, .. } => write!(formatter, "unknown function '{name}'"),
+            Self::ArgumentCount {
+                name,
+                expected,
+                found,
+                ..
+            } => write!(
+                formatter,
+                "function '{name}' expects {expected} arguments, found {found}"
+            ),
+            Self::MissingReturn { name, .. } => write!(
+                formatter,
+                "function '{name}' may finish without returning a value; every path must end with 'return'"
+            ),
         }
     }
 }

@@ -1,7 +1,10 @@
 use std::collections::HashSet;
 
 use crate::ast::BinaryOperator;
-use crate::validate::{BindingId, Type, TypedExpression, TypedStage, ValidatedStatement, Value};
+use crate::validate::{
+    BindingId, FunctionId, Type, TypedExpression, TypedStage, ValidatedFunction, ValidatedProgram,
+    ValidatedStatement, Value,
+};
 
 const PRELUDE: &str = r#"use std::io::{self, Write};
 use std::process::ExitCode;
@@ -45,7 +48,17 @@ fn _ngbl_show_list(output: &mut impl Write, values: &[i64]) -> io::Result<()> {
     writeln!(output, "]")
 }
 
+fn _ngbl_enter(depth: usize, line: usize, column: usize) -> Result<usize, _NgblError> {
+    if depth >= 128 {
+        return Err(_ngbl_error(line, column, "function call depth exceeds 128"));
+    }
+    Ok(depth + 1)
+}
+"#;
+
+const PROGRAM_START: &str = r#"
 fn _ngbl_program(_output: &mut impl Write) -> Result<(), _NgblError> {
+let _depth: usize = 0;
 "#;
 
 const ENTRY_POINT: &str = r#"Ok(())
@@ -75,6 +88,7 @@ fn expression(value: &TypedExpression) -> String {
         Value::Text(text) => format!("{text:?}"),
         Value::Integer(number) if *number == i64::MIN => String::from("i64::MIN"),
         Value::Integer(number) => format!("{number}_i64"),
+        Value::Boolean(value) => format!("{value}"),
         Value::Binding(BindingId(id)) => {
             if value.kind == Type::IntegerList {
                 format!("_binding_{id}.clone()")
@@ -94,6 +108,15 @@ fn expression(value: &TypedExpression) -> String {
             "_ngbl_checked(({}).checked_neg(), {line}, {column})?",
             expression(inner)
         ),
+        Value::Not(inner) => format!("(!{})", expression(inner)),
+        Value::Call {
+            function: FunctionId(function),
+            arguments,
+        } => {
+            let mut arguments: Vec<_> = arguments.iter().map(expression).collect();
+            arguments.push(format!("_ngbl_enter(_depth, {line}, {column})?"));
+            format!("_function_{function}({})?", arguments.join(", "))
+        }
         Value::Binary {
             left,
             operator,
@@ -123,6 +146,8 @@ fn expression(value: &TypedExpression) -> String {
                 BinaryOperator::LessEqual => format!("({left} <= {right})"),
                 BinaryOperator::Greater => format!("({left} > {right})"),
                 BinaryOperator::GreaterEqual => format!("({left} >= {right})"),
+                BinaryOperator::And => format!("({left} && {right})"),
+                BinaryOperator::Or => format!("({left} || {right})"),
             }
         }
         Value::Collection {
@@ -174,16 +199,32 @@ fn list_reference(value: &TypedExpression) -> String {
     }
 }
 
-pub(crate) fn generate(statements: &[ValidatedStatement]) -> String {
-    let updated: HashSet<BindingId> = statements
-        .iter()
-        .filter_map(|statement| match statement {
-            ValidatedStatement::Set { id, .. } => Some(*id),
-            ValidatedStatement::Declare { .. } | ValidatedStatement::Show(_) => None,
-        })
-        .collect();
-    let mut rust = String::from(PRELUDE);
+fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<BindingId>) {
     for statement in statements {
+        match statement {
+            ValidatedStatement::Set { id, .. } => {
+                updated.insert(*id);
+            }
+            ValidatedStatement::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                collect_updates(then_body, updated);
+                collect_updates(else_body, updated);
+            }
+            ValidatedStatement::While { body, .. } | ValidatedStatement::ForEach { body, .. } => {
+                collect_updates(body, updated);
+            }
+            ValidatedStatement::Declare { .. }
+            | ValidatedStatement::Show(_)
+            | ValidatedStatement::Return(_) => {}
+        }
+    }
+}
+
+fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<BindingId>) {
+    for statement in body {
         match statement {
             ValidatedStatement::Declare {
                 id: BindingId(id),
@@ -220,8 +261,70 @@ pub(crate) fn generate(statements: &[ValidatedStatement]) -> String {
                     value.position.line, value.position.column
                 ));
             }
+            ValidatedStatement::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                rust.push_str(&format!("if {} {{\n", expression(condition)));
+                statements(rust, then_body, updated);
+                rust.push_str("} else {\n");
+                statements(rust, else_body, updated);
+                rust.push_str("}\n");
+            }
+            ValidatedStatement::While { condition, body } => {
+                rust.push_str(&format!("while {} {{\n", expression(condition)));
+                statements(rust, body, updated);
+                rust.push_str("}\n");
+            }
+            ValidatedStatement::ForEach {
+                item: BindingId(item),
+                source,
+                body,
+            } => {
+                rust.push_str(&format!(
+                    "{{\nlet _source: Vec<i64> = {};\nfor _binding_{item} in _source {{\n",
+                    expression(source)
+                ));
+                statements(rust, body, updated);
+                rust.push_str("}\n}\n");
+            }
+            ValidatedStatement::Return(value) => {
+                rust.push_str(&format!("return Ok({});\n", expression(value)));
+            }
         }
     }
+}
+
+fn function(rust: &mut String, function: &ValidatedFunction, updated: &HashSet<BindingId>) {
+    let FunctionId(id) = function.id;
+    let mut parameters: Vec<_> = function
+        .parameters
+        .iter()
+        .map(|(BindingId(binding), kind)| format!("_binding_{binding}: {}", kind.rust_type()))
+        .collect();
+    parameters.push(String::from("_depth: usize"));
+    rust.push_str(&format!(
+        "\nfn _function_{id}({}) -> Result<{}, _NgblError> {{\n",
+        parameters.join(", "),
+        function.result.rust_type()
+    ));
+    statements(rust, &function.body, updated);
+    rust.push_str("}\n");
+}
+
+pub(crate) fn generate(program: &ValidatedProgram) -> String {
+    let mut updated = HashSet::new();
+    collect_updates(&program.statements, &mut updated);
+    for function in &program.functions {
+        collect_updates(&function.body, &mut updated);
+    }
+    let mut rust = String::from(PRELUDE);
+    for validated in &program.functions {
+        function(&mut rust, validated, &updated);
+    }
+    rust.push_str(PROGRAM_START);
+    statements(&mut rust, &program.statements, &updated);
     rust.push_str(ENTRY_POINT);
     rust
 }

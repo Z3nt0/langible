@@ -17,6 +17,16 @@ and snapshot preservation, contextual words, nested sources, item scopes, malfor
 syntax, nesting limits, and runtime failure positions. Runtime-error cases set
 `RUST_BACKTRACE=1` and require readable errors without Rust panic output.
 
+`tests/functions_control_flow.rs` covers typed signatures and calls, forward and
+mutual recursion, the 128-call depth limit, return coverage, `if`/`while`/`for each`
+execution and snapshots, early return, lexical scopes and shadowing, parameter-only
+dependencies, the no-`show` rule, Boolean precedence and short circuiting, reserved
+words, checked block labels, list copying across calls, and nesting limits. It also
+checks programs at the maximum nesting depth through the CLI. That test reproduced
+a stack overflow in the debug compiler before the CLI moved to a sized-stack thread.
+The suite's acceptance tests were observed failing before implementation, the first
+on the unsupported `:` in a parameter annotation.
+
 The numeric/list contract was specified with new failing tests before implementation.
 The first observed failure was `show 42` being rejected by the text-only lexer. The
 old rejection of integer literals was replaced with a fractional-literal rejection
@@ -57,7 +67,8 @@ The original text milestone remains documented in the
 Resolve the remaining language behavior before implementing those cases. Then
 derive executable tests from the agreed outcomes, observe their intended failures,
 and implement the next slice. Additional numeric types, general ownership,
-functions, and further collection behavior cannot be inferred from the Rust backend.
+functions without a result, and further collection behavior cannot be inferred from
+the Rust backend.
 
 ## Human evaluation
 

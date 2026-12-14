@@ -43,8 +43,9 @@ local folder as a Langible project in T3 Code.
 The initial documentation starter excluded compiler work. The creator subsequently
 approved Rust + Cargo and starting implementation. The first compiler slice added
 text declarations, updates, and output; the next added checked integer expressions
-and eager list pipelines. A language server, third-party dependencies, general
-control flow, functions, and deployment remain outside the implemented scope.
+and eager list pipelines; the third added typed value functions, Boolean operators,
+and `if`/`while`/`for each` blocks. A language server, third-party dependencies,
+and deployment remain outside the implemented scope.
 
 ## Next specification
 

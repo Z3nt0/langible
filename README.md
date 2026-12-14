@@ -19,6 +19,7 @@ happening:
 - Collection steps read top to bottom, like `keep where`, `transform each`,
   `take`, and `sort ascending`, and run in the order they are written.
 - `end` closes a block, so indentation alone never changes what a program means.
+  Optional labels such as `end if` and `end for` are checked by the compiler.
 
 Readable doesn't have to mean slow. The compiler turns `.ngbl` source into Rust and
 uses `rustc` to build native executables. Whether Langible is actually easier to
@@ -47,7 +48,28 @@ show adjusted
 ```
 
 This prints `[96, 89]`. The [numbers and collections contract](docs/specs/numbers-and-collections.md)
-defines checked arithmetic, types, stage ordering, and runtime errors. The
+defines checked arithmetic, types, stage ordering, and runtime errors.
+
+Typed functions and control flow run too:
+
+```text
+function passing_total(scores: List of Integer) returns Integer
+    var total = 0
+    for each score in scores
+        if score >= 80
+            set total to total + score
+        end if
+    end for
+    return total
+end function
+
+show passing_total([72, 91, 84])
+```
+
+This prints `175`. Functions read only their inputs and their own local values, and
+cannot `show`, so everything a function depends on appears in its first line. The
+[functions and control-flow contract](docs/specs/functions-and-control-flow.md)
+defines scopes, return checking, and recursion limits. The
 [syntax direction](docs/specs/language-syntax.md) lists the broader decisions still open.
 
 ## Status
@@ -58,8 +80,12 @@ Eager integer lists support `keep where`, `transform each`, `take`, and
 `sort ascending`, with `end` closing each pipeline. Inputs and duplicates are
 preserved unless a stage explicitly removes occurrences.
 
-Fractions, general control flow, functions, and mutable list items remain
-unimplemented. Windows x64 is the first verified platform.
+`true`/`false` with short-circuit `and`, `or`, and `not`; `if`/`else`, `while`, and
+`for each` blocks with lexical scopes; and typed value functions with checked returns,
+forward calls, and recursion up to 128 active calls are also supported.
+
+Fractions, functions without a result, top-level constants inside functions,
+`else if`, and mutable list items remain unimplemented. Windows x64 is the first verified platform.
 
 ## Try it
 
@@ -70,6 +96,7 @@ cargo run --locked --offline -- check examples/hello.ngbl
 cargo run --locked --offline -- run examples/hello.ngbl
 cargo run --locked --offline -- run examples/numbers.ngbl
 cargo run --locked --offline -- run examples/collections.ngbl
+cargo run --locked --offline -- run examples/functions.ngbl
 ```
 
 The [example](examples/hello.ngbl) updates a text binding and prints:

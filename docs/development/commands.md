@@ -27,6 +27,7 @@ working platform linker.
 | `cargo run --locked --offline -- run examples/hello.ngbl` | Compile and run the example in temporary storage |
 | `cargo run --locked --offline -- run examples/numbers.ngbl` | Exercise integer updates, arithmetic, and comparisons |
 | `cargo run --locked --offline -- run examples/collections.ngbl` | Exercise filtering, transformation, sorting, and take |
+| `cargo run --locked --offline -- run examples/functions.ngbl` | Exercise typed functions, Boolean operators, and control-flow blocks |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |
 
@@ -37,8 +38,10 @@ to choose an output name; it still refuses to overwrite an existing file.
 
 `cargo run` launches the compiler; the later `run` is Langible's own subcommand.
 See the [first compiler contract](../specs/first-compiler.md) for CLI behavior and
-the [numbers/list extension](../specs/numbers-and-collections.md) for current
-expression syntax and runtime errors.
+the [numbers/list extension](../specs/numbers-and-collections.md) for expression
+syntax and runtime errors, and the
+[functions and control-flow contract](../specs/functions-and-control-flow.md) for
+functions, blocks, and Boolean operators.
 
 ## Repository checks
 

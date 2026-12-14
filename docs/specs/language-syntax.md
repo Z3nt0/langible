@@ -14,6 +14,11 @@ Langible source files use `.ngbl`, UTF-8 text, and LF line endings. The examples
 below are supported by the current compiler within the numeric/list contract.
 Other proposed language features remain draft.
 
+The [functions and control-flow contract](functions-and-control-flow.md) is
+implemented. It defines readable type annotations, optional checked block labels,
+lexical scopes, Boolean operators, and parameter-only value functions that cannot
+`show`.
+
 ## Goal
 
 Nontechnical people and AI-assisted programmers should be able to understand,
@@ -113,11 +118,12 @@ ranking still need their own contracts before becoming language features.
 
 Explicit `end` closes a block. Indentation communicates nesting to readers; it does
 not determine scope. In the collection examples, the closing `end` finishes the
-collection expression. General control-flow blocks remain unimplemented.
+collection expression. `function`, `if`, `while`, and `for each` blocks follow the
+same rule, and `end` may carry a checked label such as `end if`.
 
 Each nested block needs its own closing `end`. Missing or unmatched `end` must be
-reported as a source-level syntax error. Block forms beyond collection expressions
-and additional line-continuation rules remain draft.
+reported as a source-level syntax error. Further block forms and additional
+line-continuation rules remain draft.
 
 ## Intended acceptance cases
 
@@ -141,11 +147,12 @@ that nontechnical users can understand or safely edit the language.
 
 ## Remaining decisions
 
-- Grammar beyond the implemented subset, comments, logical operators, and further
+- Grammar beyond the implemented subset, comments, and further
   statement-continuation forms.
-- Additional numeric types, explicit annotations, non-integer equality, and missing values.
-- General lexical scopes, shadowing, ownership, mutable values, and effects.
-- Function declarations, parameter and return syntax, and control-flow keywords.
+- Additional numeric types, binding annotations, non-integer equality, and missing values.
+- Ownership, mutable values, and effects beyond the function contract.
+- Functions without a result, output functions, top-level constant capture,
+  `else if`, `break`, and `continue`.
 - `show` formatting for future value types.
 - The remaining collection contracts identified above.
 - Platform support beyond the verified Windows x64 compiler target.

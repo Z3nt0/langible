@@ -1,38 +1,17 @@
 use std::collections::HashMap;
 
-use crate::ast::{BinaryOperator, BindingKind, Expression, ExpressionKind, Name, Stage, Statement};
+use crate::ast::{
+    BinaryOperator, BindingKind, Expression, ExpressionKind, Function, Name, Stage, Statement,
+};
 use crate::{Diagnostic, Position};
+
+pub(crate) use crate::ast::Type;
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub(crate) struct BindingId(pub usize);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(crate) enum Type {
-    Text,
-    Integer,
-    Boolean,
-    IntegerList,
-}
-
-impl Type {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::Integer => "integer",
-            Self::Boolean => "boolean",
-            Self::IntegerList => "integer list",
-        }
-    }
-
-    pub fn rust_type(self) -> &'static str {
-        match self {
-            Self::Text => "&'static str",
-            Self::Integer => "i64",
-            Self::Boolean => "bool",
-            Self::IntegerList => "Vec<i64>",
-        }
-    }
-}
+pub(crate) struct FunctionId(pub usize);
 
 pub(crate) struct TypedExpression {
     pub value: Value,
@@ -43,13 +22,19 @@ pub(crate) struct TypedExpression {
 pub(crate) enum Value {
     Text(String),
     Integer(i64),
+    Boolean(bool),
     Binding(BindingId),
     List(Vec<TypedExpression>),
     Negate(Box<TypedExpression>),
+    Not(Box<TypedExpression>),
     Binary {
         left: Box<TypedExpression>,
         operator: BinaryOperator,
         right: Box<TypedExpression>,
+    },
+    Call {
+        function: FunctionId,
+        arguments: Vec<TypedExpression>,
     },
     Collection {
         item: BindingId,
@@ -78,6 +63,33 @@ pub(crate) enum ValidatedStatement {
         value: TypedExpression,
     },
     Show(TypedExpression),
+    If {
+        condition: TypedExpression,
+        then_body: Vec<ValidatedStatement>,
+        else_body: Vec<ValidatedStatement>,
+    },
+    While {
+        condition: TypedExpression,
+        body: Vec<ValidatedStatement>,
+    },
+    ForEach {
+        item: BindingId,
+        source: TypedExpression,
+        body: Vec<ValidatedStatement>,
+    },
+    Return(TypedExpression),
+}
+
+pub(crate) struct ValidatedFunction {
+    pub id: FunctionId,
+    pub parameters: Vec<(BindingId, Type)>,
+    pub result: Type,
+    pub body: Vec<ValidatedStatement>,
+}
+
+pub(crate) struct ValidatedProgram {
+    pub functions: Vec<ValidatedFunction>,
+    pub statements: Vec<ValidatedStatement>,
 }
 
 #[derive(Clone, Copy)]
@@ -87,14 +99,16 @@ struct Binding {
     kind: Type,
 }
 
-#[derive(Clone, Copy)]
-struct LocalBinding<'a> {
-    name: &'a str,
-    binding: Binding,
+struct Signature {
+    id: FunctionId,
+    parameters: Vec<Type>,
+    result: Type,
 }
 
 struct Validator {
-    globals: HashMap<String, Binding>,
+    functions: HashMap<String, Signature>,
+    scopes: Vec<HashMap<String, Binding>>,
+    result: Option<Type>,
     next_id: usize,
 }
 
@@ -109,6 +123,22 @@ fn require_type(value: &TypedExpression, expected: Type) -> Result<(), Diagnosti
     Ok(())
 }
 
+fn always_returns(statements: &[ValidatedStatement]) -> bool {
+    statements.iter().any(|statement| match statement {
+        ValidatedStatement::Return(_) => true,
+        ValidatedStatement::If {
+            then_body,
+            else_body,
+            ..
+        } => always_returns(then_body) && always_returns(else_body),
+        ValidatedStatement::Declare { .. }
+        | ValidatedStatement::Set { .. }
+        | ValidatedStatement::Show(_)
+        | ValidatedStatement::While { .. }
+        | ValidatedStatement::ForEach { .. } => false,
+    })
+}
+
 impl Validator {
     fn allocate_id(&mut self) -> BindingId {
         let id = BindingId(self.next_id);
@@ -116,75 +146,153 @@ impl Validator {
         id
     }
 
-    fn lookup(&self, name: &Name, locals: &[LocalBinding<'_>]) -> Result<Binding, Diagnostic> {
-        locals
+    fn lookup(&self, name: &Name) -> Result<Binding, Diagnostic> {
+        self.scopes
             .iter()
             .rev()
-            .find(|local| local.name == name.text)
-            .map(|local| local.binding)
-            .or_else(|| self.globals.get(&name.text).copied())
+            .find_map(|scope| scope.get(&name.text).copied())
             .ok_or_else(|| Diagnostic::UnknownName {
                 position: name.position,
                 name: name.text.clone(),
             })
     }
 
-    fn expression(
+    fn require_available(&self, name: &Name) -> Result<(), Diagnostic> {
+        if self.functions.contains_key(&name.text)
+            || self
+                .scopes
+                .iter()
+                .any(|scope| scope.contains_key(&name.text))
+        {
+            return Err(Diagnostic::DuplicateName {
+                position: name.position,
+                name: name.text.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    fn declare(
         &mut self,
-        expression: Expression,
-        locals: &[LocalBinding<'_>],
-    ) -> Result<TypedExpression, Diagnostic> {
+        name: Name,
+        mutability: BindingKind,
+        kind: Type,
+    ) -> Result<BindingId, Diagnostic> {
+        self.require_available(&name)?;
+        let id = self.allocate_id();
+        let binding = Binding {
+            id,
+            mutability,
+            kind,
+        };
+        self.scopes
+            .last_mut()
+            .expect("validation always has an open scope")
+            .insert(name.text, binding);
+        Ok(id)
+    }
+
+    fn scoped<T>(
+        &mut self,
+        scope: HashMap<String, Binding>,
+        action: impl FnOnce(&mut Self) -> Result<T, Diagnostic>,
+    ) -> Result<T, Diagnostic> {
+        self.scopes.push(scope);
+        let result = action(self);
+        self.scopes.pop();
+        result
+    }
+
+    fn expression(&mut self, expression: Expression) -> Result<TypedExpression, Diagnostic> {
         let position = expression.position;
         let (value, kind) = match expression.kind {
             ExpressionKind::Text(text) => (Value::Text(text), Type::Text),
             ExpressionKind::Integer(number) => (Value::Integer(number), Type::Integer),
+            ExpressionKind::Boolean(value) => (Value::Boolean(value), Type::Boolean),
             ExpressionKind::Name(name) => {
-                let binding = self.lookup(&name, locals)?;
+                let binding = self.lookup(&name)?;
                 (Value::Binding(binding.id), binding.kind)
             }
             ExpressionKind::List(items) => {
                 let mut values = Vec::with_capacity(items.len());
                 for item in items {
-                    let value = self.expression(item, locals)?;
+                    let value = self.expression(item)?;
                     require_type(&value, Type::Integer)?;
                     values.push(value);
                 }
                 (Value::List(values), Type::IntegerList)
             }
             ExpressionKind::Negate(value) => {
-                let value = self.expression(*value, locals)?;
+                let value = self.expression(*value)?;
                 require_type(&value, Type::Integer)?;
                 (Value::Negate(Box::new(value)), Type::Integer)
+            }
+            ExpressionKind::Not(value) => {
+                let value = self.expression(*value)?;
+                require_type(&value, Type::Boolean)?;
+                (Value::Not(Box::new(value)), Type::Boolean)
             }
             ExpressionKind::Binary {
                 left,
                 operator,
                 right,
             } => {
-                let left = self.expression(*left, locals)?;
-                require_type(&left, Type::Integer)?;
-                let right = self.expression(*right, locals)?;
-                require_type(&right, Type::Integer)?;
-                let kind = match operator {
+                let (operand, result) = match operator {
                     BinaryOperator::Add
                     | BinaryOperator::Subtract
                     | BinaryOperator::Multiply
                     | BinaryOperator::Divide
-                    | BinaryOperator::Remainder => Type::Integer,
+                    | BinaryOperator::Remainder => (Type::Integer, Type::Integer),
                     BinaryOperator::Equal
                     | BinaryOperator::NotEqual
                     | BinaryOperator::Less
                     | BinaryOperator::LessEqual
                     | BinaryOperator::Greater
-                    | BinaryOperator::GreaterEqual => Type::Boolean,
+                    | BinaryOperator::GreaterEqual => (Type::Integer, Type::Boolean),
+                    BinaryOperator::And | BinaryOperator::Or => (Type::Boolean, Type::Boolean),
                 };
+                let left = self.expression(*left)?;
+                require_type(&left, operand)?;
+                let right = self.expression(*right)?;
+                require_type(&right, operand)?;
                 (
                     Value::Binary {
                         left: Box::new(left),
                         operator,
                         right: Box::new(right),
                     },
-                    kind,
+                    result,
+                )
+            }
+            ExpressionKind::Call { name, arguments } => {
+                let Some(signature) = self.functions.get(&name.text) else {
+                    return Err(Diagnostic::UnknownFunction {
+                        position: name.position,
+                        name: name.text,
+                    });
+                };
+                let (function, parameters, result) =
+                    (signature.id, signature.parameters.clone(), signature.result);
+                if arguments.len() != parameters.len() {
+                    return Err(Diagnostic::ArgumentCount {
+                        position: name.position,
+                        name: name.text,
+                        expected: parameters.len(),
+                        found: arguments.len(),
+                    });
+                }
+                let mut values = Vec::with_capacity(arguments.len());
+                for (argument, parameter) in arguments.into_iter().zip(parameters) {
+                    let value = self.expression(argument)?;
+                    require_type(&value, parameter)?;
+                    values.push(value);
+                }
+                (
+                    Value::Call {
+                        function,
+                        arguments: values,
+                    },
+                    result,
                 )
             }
             ExpressionKind::Collection {
@@ -192,41 +300,33 @@ impl Validator {
                 source,
                 stages,
             } => {
-                let source = self.expression(*source, locals)?;
+                let source = self.expression(*source)?;
                 require_type(&source, Type::IntegerList)?;
-                if self.globals.contains_key(&item.text)
-                    || locals.iter().any(|local| local.name == item.text)
-                {
-                    return Err(Diagnostic::DuplicateName {
-                        position: item.position,
-                        name: item.text,
-                    });
-                }
+                self.require_available(&item)?;
                 let id = self.allocate_id();
-                let mut item_scope = locals.to_vec();
-                item_scope.push(LocalBinding {
-                    name: &item.text,
-                    binding: Binding {
-                        id,
-                        mutability: BindingKind::Fixed,
-                        kind: Type::Integer,
-                    },
-                });
+                let item_binding = Binding {
+                    id,
+                    mutability: BindingKind::Fixed,
+                    kind: Type::Integer,
+                };
                 let mut typed_stages = Vec::with_capacity(stages.len());
                 for stage in stages {
+                    let item_scope = HashMap::from([(item.text.clone(), item_binding)]);
                     let typed = match stage {
                         Stage::Keep(expression) => {
-                            let value = self.expression(expression, &item_scope)?;
+                            let value =
+                                self.scoped(item_scope, |this| this.expression(expression))?;
                             require_type(&value, Type::Boolean)?;
                             TypedStage::Keep(value)
                         }
                         Stage::Transform(expression) => {
-                            let value = self.expression(expression, &item_scope)?;
+                            let value =
+                                self.scoped(item_scope, |this| this.expression(expression))?;
                             require_type(&value, Type::Integer)?;
                             TypedStage::Transform(value)
                         }
                         Stage::Take { count, position } => {
-                            let count = self.expression(count, locals)?;
+                            let count = self.expression(count)?;
                             require_type(&count, Type::Integer)?;
                             TypedStage::Take { count, position }
                         }
@@ -251,36 +351,43 @@ impl Validator {
         })
     }
 
+    fn condition(&mut self, condition: Expression) -> Result<TypedExpression, Diagnostic> {
+        let condition = self.expression(condition)?;
+        require_type(&condition, Type::Boolean)?;
+        Ok(condition)
+    }
+
+    fn block(&mut self, statements: Vec<Statement>) -> Result<Vec<ValidatedStatement>, Diagnostic> {
+        self.scoped(HashMap::new(), |this| this.statements(statements))
+    }
+
+    fn statements(
+        &mut self,
+        statements: Vec<Statement>,
+    ) -> Result<Vec<ValidatedStatement>, Diagnostic> {
+        statements
+            .into_iter()
+            .map(|statement| self.statement(statement))
+            .collect()
+    }
+
     fn statement(&mut self, statement: Statement) -> Result<ValidatedStatement, Diagnostic> {
         match statement {
             Statement::Declare { kind, name, value } => {
-                if self.globals.contains_key(&name.text) {
-                    return Err(Diagnostic::DuplicateName {
-                        position: name.position,
-                        name: name.text,
-                    });
-                }
-                let value = self.expression(value, &[])?;
-                let id = self.allocate_id();
-                self.globals.insert(
-                    name.text,
-                    Binding {
-                        id,
-                        mutability: kind,
-                        kind: value.kind,
-                    },
-                );
+                self.require_available(&name)?;
+                let value = self.expression(value)?;
+                let id = self.declare(name, kind, value.kind)?;
                 Ok(ValidatedStatement::Declare { id, value })
             }
             Statement::Set { name, value } => {
-                let binding = self.lookup(&name, &[])?;
+                let binding = self.lookup(&name)?;
                 match binding.mutability {
                     BindingKind::Fixed => Err(Diagnostic::ImmutableBinding {
                         position: name.position,
                         name: name.text,
                     }),
                     BindingKind::Variable => {
-                        let value = self.expression(value, &[])?;
+                        let value = self.expression(value)?;
                         require_type(&value, binding.kind)?;
                         Ok(ValidatedStatement::Set {
                             id: binding.id,
@@ -289,18 +396,132 @@ impl Validator {
                     }
                 }
             }
-            Statement::Show(value) => Ok(ValidatedStatement::Show(self.expression(value, &[])?)),
+            Statement::Show(value) => Ok(ValidatedStatement::Show(self.expression(value)?)),
+            Statement::If {
+                condition,
+                then_body,
+                else_body,
+            } => Ok(ValidatedStatement::If {
+                condition: self.condition(condition)?,
+                then_body: self.block(then_body)?,
+                else_body: self.block(else_body)?,
+            }),
+            Statement::While { condition, body } => Ok(ValidatedStatement::While {
+                condition: self.condition(condition)?,
+                body: self.block(body)?,
+            }),
+            Statement::ForEach { item, source, body } => {
+                let source = self.expression(source)?;
+                require_type(&source, Type::IntegerList)?;
+                self.scoped(HashMap::new(), |this| {
+                    let item = this.declare(item, BindingKind::Fixed, Type::Integer)?;
+                    Ok(ValidatedStatement::ForEach {
+                        item,
+                        source,
+                        body: this.statements(body)?,
+                    })
+                })
+            }
+            Statement::Return(value) => {
+                let value = self.expression(value)?;
+                let Some(result) = self.result else {
+                    return Err(Diagnostic::syntax(
+                        value.position,
+                        "return is only allowed inside a function",
+                    ));
+                };
+                require_type(&value, result)?;
+                Ok(ValidatedStatement::Return(value))
+            }
+            Statement::Function(function) => Err(Diagnostic::syntax(
+                function.name.position,
+                "functions can only be declared at top level",
+            )),
         }
+    }
+
+    fn function(&mut self, function: Function) -> Result<ValidatedFunction, Diagnostic> {
+        let id = self
+            .functions
+            .get(&function.name.text)
+            .map(|signature| signature.id)
+            .expect("function signatures are collected before bodies are validated");
+        let outer_scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+        self.result = Some(function.result);
+        let validated = self.function_body(function, id);
+        self.result = None;
+        self.scopes = outer_scopes;
+        validated
+    }
+
+    fn function_body(
+        &mut self,
+        function: Function,
+        id: FunctionId,
+    ) -> Result<ValidatedFunction, Diagnostic> {
+        let mut parameters = Vec::with_capacity(function.parameters.len());
+        for parameter in function.parameters {
+            let kind = parameter.kind;
+            parameters.push((
+                self.declare(parameter.name, BindingKind::Fixed, kind)?,
+                kind,
+            ));
+        }
+        let body = self.statements(function.body)?;
+        if !always_returns(&body) {
+            return Err(Diagnostic::MissingReturn {
+                position: function.name.position,
+                name: function.name.text,
+            });
+        }
+        Ok(ValidatedFunction {
+            id,
+            parameters,
+            result: function.result,
+            body,
+        })
     }
 }
 
-pub(crate) fn validate(statements: Vec<Statement>) -> Result<Vec<ValidatedStatement>, Diagnostic> {
+pub(crate) fn validate(statements: Vec<Statement>) -> Result<ValidatedProgram, Diagnostic> {
+    let mut functions = HashMap::new();
+    for statement in &statements {
+        if let Statement::Function(function) = statement {
+            if functions.contains_key(&function.name.text) {
+                return Err(Diagnostic::DuplicateName {
+                    position: function.name.position,
+                    name: function.name.text.clone(),
+                });
+            }
+            let signature = Signature {
+                id: FunctionId(functions.len()),
+                parameters: function
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.kind)
+                    .collect(),
+                result: function.result,
+            };
+            functions.insert(function.name.text.clone(), signature);
+        }
+    }
     let mut validator = Validator {
-        globals: HashMap::new(),
+        functions,
+        scopes: vec![HashMap::new()],
+        result: None,
         next_id: 0,
     };
-    statements
-        .into_iter()
-        .map(|statement| validator.statement(statement))
-        .collect()
+    let mut program = ValidatedProgram {
+        functions: Vec::new(),
+        statements: Vec::new(),
+    };
+    for statement in statements {
+        match statement {
+            Statement::Function(function) => {
+                program.functions.push(validator.function(function)?);
+            }
+            statement => program.statements.push(validator.statement(statement)?),
+        }
+    }
+    Ok(program)
 }

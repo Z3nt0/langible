@@ -1,8 +1,8 @@
 # Functions and control flow
 
-Status: approved implementation contract, 2026-12-14; implementation pending.
+Status: implemented contract, 2026-12-14.
 
-This proposal extends the implemented [numbers and collections contract](numbers-and-collections.md).
+This contract extends the implemented [numbers and collections contract](numbers-and-collections.md).
 It incorporates the creator's requested revisions to the initial function proposal.
 The creator selected parameter/local-only value functions with required `returns`
 and output outside functions. The rules below define this implementation slice.
@@ -31,7 +31,8 @@ end function
 show passing_total([72, 91, 84])
 ```
 
-The proposed output is `175` followed by LF. This example is not currently runnable.
+The output is `175` followed by LF. [`examples/functions.ngbl`](../../examples/functions.ngbl)
+is a runnable variant.
 
 ## Block boundaries
 
@@ -41,8 +42,8 @@ closes exactly the innermost open block. A label must match that block; it canno
 skip intervening blocks. Report the closing position and identify the opening
 position, for example, `this 'end for' closes an 'if' opened at 4:9`.
 
-`end if` closes the whole conditional, including its `else` branch. The proposed
-first slice uses `else`, without `otherwise` or `else if`; nested conditionals
+`end if` closes the whole conditional, including its `else` branch. This slice
+uses `else`, without `otherwise` or `else if`; nested conditionals
 remain available. Indentation formats source but does not create scope.
 
 ## Collection expressions and statement loops
@@ -56,8 +57,8 @@ remain available. Indentation formats source but does not create scope.
   value snapshot before entering the loop. Later updates to its source binding do
   not change that iteration. Empty input executes no statements.
 - `while condition ... end while` checks a Boolean condition before every iteration;
-  an initially false condition executes no statements. There is no iteration limit
-  proposed here. Recursion limits do not make loops terminate.
+  an initially false condition executes no statements. There is no iteration limit.
+  Recursion limits do not make loops terminate.
 - `if condition ... else ... end if` executes only the selected branch. Its condition
   must be Boolean; integers, text, and lists are not implicitly true or false.
 
@@ -68,7 +69,7 @@ Top-level `return`, `break`, and `continue` are outside this slice.
 
 An `add up` terminal collection stage would change a pipeline's result type and
 requires its own contract, including empty input and checked-overflow behavior.
-It is deliberately deferred from this proposal.
+It is deliberately deferred from this contract.
 
 ## Scopes and values
 
@@ -85,7 +86,7 @@ Arguments are evaluated left to right. Lists cross function boundaries as indepe
 value snapshots, matching existing owned-list behavior; no reference parameter or
 element mutation is added. Returning a list preserves the same value semantics.
 
-## Value functions: proposed baseline
+## Value functions
 
 Functions are declared at top level. Inputs and outputs are limited to the four
 existing types. Names have one signature; overloads, default arguments, nested
@@ -98,12 +99,12 @@ the wrong type, and falling through the function are check errors. A return insi
 a loop alone does not establish coverage because the loop may execute zero times.
 Both branches returning can establish coverage for a conditional with an `else`.
 
-The baseline prohibits reading or updating top-level `var` bindings. It also
+This slice prohibits reading or updating top-level `var` bindings. It also
 prohibits `show` in value functions, including inside nested blocks or called
 functions. This permits calls from collection stages without adding output or
 external mutation. Checked failures still propagate and remain observable.
 
-Propose a maximum of 128 active Langible function calls, including direct and
+At most 128 Langible function calls may be active, including direct and
 mutual recursion. Exceeding it reports a source-positioned runtime error at the
 attempted call. Sequential calls release their depth on return. This is a prototype
 policy requiring boundary tests, not a verified portable stack-safety guarantee.
@@ -115,7 +116,7 @@ Add `true` and `false` literals and Boolean-only `not`, `and`, and `or` operator
 when necessary. An unvisited right operand cannot produce a runtime error; it must
 still pass name and type checking. `not` requires and returns Boolean.
 
-Proposed precedence, strongest to weakest:
+Precedence, strongest to weakest:
 
 1. Calls and parenthesized expressions.
 2. Unary minus.
@@ -132,7 +133,7 @@ There is no implicit Boolean/integer conversion or new comparison chaining.
 
 Reserve `true`, `false`, `not`, `and`, and `or` so their meaning cannot be changed by
 binding names. This changes the milestone-two contract that allowed `true` and
-`false` as names. Document the migration before implementation: rename affected
+`false` as names. Migration: rename affected
 bindings. The existing contextual-word test must retain its `from`, `keep`, `take`,
 and `where` coverage, while the `true` case moves to reserved-name rejection tests
 and new literal tests. Other new words remain contextual where unambiguous.
@@ -161,10 +162,19 @@ blocks. If output functions are included, distinguish them from value functions
 and prevent calls to them from value functions and collection expressions,
 including indirect calls.
 
+## Nesting limits
+
+Blocks and expressions share one budget of 128 nesting levels. A statement's
+expressions start at the nesting depth of their enclosing blocks, so a deeply
+nested block leaves less room for nested expressions. Exceeding the budget is a
+source-positioned check error, never a compiler crash. The CLI runs the compiler
+on a thread with a 16 MiB stack, sized from measured needs at the limit; see the
+[compiler architecture](../architecture/compiler.md).
+
 ## Acceptance criteria
 
-Before implementation, derive executable tests from these rules and observe
-their intended failure against the existing compiler.
+`tests/functions_control_flow.rs` encodes these criteria. Its tests were observed
+failing against the numbers/list compiler before implementation.
 
 - Parse the canonical type spellings; reject missing or unsupported annotations.
 - Run the total example and test each supported parameter/result type.

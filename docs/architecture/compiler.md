@@ -23,11 +23,11 @@ Rust syntax or semantic rule.
 
 | Module | Responsibility |
 | --- | --- |
-| `main` | Parse CLI arguments, read UTF-8 source, render user-facing errors |
+| `main` | Parse CLI arguments, read UTF-8 source, render user-facing errors; run the compiler on a sized-stack thread |
 | `lexer` | Recognize tokens and retain source positions |
-| `parser` | Produce source statements and expressions |
-| `validate` | Resolve names, infer types, enforce binding updates and query item scope |
-| `codegen` | Emit Rust from validated statements, escaping text as data |
+| `parser` | Produce source statements, blocks, and expressions; check `end` labels and function-only statements |
+| `validate` | Resolve names and function signatures, infer types, enforce lexical scopes, binding updates, and return coverage |
+| `codegen` | Emit Rust functions and statements from validated input, escaping text as data |
 | `driver` | Stage files, invoke `rustc`, publish outputs, execute on `run`, clean up |
 | `diagnostic` | Structured source diagnostics shared by frontend stages |
 
@@ -52,6 +52,28 @@ sort, retaining written order, duplicates, and error timing. Each query item has
 unique binding ID scoped to its per-item expressions; after transformation it
 denotes the next stage's value. No optimizer reorders these operations. Source AST
 depth and parser recursion are bounded to reject excessive expression nesting.
+
+Functions implement the [functions and control-flow contract](../specs/functions-and-control-flow.md).
+Signatures are collected before any body is validated, so calls may precede a
+declaration. Function bodies are validated with a fresh scope stack that excludes
+top-level bindings. The parser rejects `show`, nested functions, and top-level
+`return` by position. Return coverage is conservative: a `return`, or an `if` whose
+branches both return, ends a path; loops never do. This matches Rust's divergence
+analysis, so generated functions need no fallback value.
+
+Each Langible function lowers to a Rust function returning `Result`. A trailing
+`_depth` argument counts active calls; each call site checks it before entering
+the callee and reports a source-positioned error beyond 128. Arguments are
+evaluated left to right before that check. `for each` stores its source in a local
+before looping, which gives the snapshot rule. `and`/`or` lower to Rust's
+short-circuiting operators.
+
+Blocks and expressions share one 128-level nesting budget in the parser. Recursive
+descent at that limit measured up to about 2 MiB of stack in debug builds and
+384 KiB in release, while the Windows main thread provides 1 MiB. The CLI therefore
+runs on a thread with a 16 MiB stack, so bounded input cannot overflow it in either
+profile. Library callers that pass maximally nested source must provide comparable
+stack.
 
 Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. Runtime performance has not been measured.
