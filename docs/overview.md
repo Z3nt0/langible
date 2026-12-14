@@ -1,6 +1,6 @@
 # Project overview
 
-Langible is a new programming language intended to use `.lng` source files. The
+Langible is a new programming language intended to use `.ngbl` source files. The
 initial contributor is the language's creator. The target audience, use cases,
 and language features remain open design decisions.
 
@@ -16,7 +16,7 @@ is required for this stage.
 | `AGENTS.md` | Project-specific contributor instructions |
 | `docs/specs/` | Scope and future language behavior specifications |
 | `docs/development/` | Setup, commands, and verification guidance |
-| `.gitattributes` | Text and line-ending conventions, including `.lng` files |
+| `.gitattributes` | Text and line-ending conventions, including `.ngbl` files |
 
 There are no implementation modules, deployment surfaces, persistence layers,
 authentication systems, or external service integrations. Their boundaries will
@@ -32,4 +32,4 @@ be documented if introduced.
 
 Keeping the starter independent of a toolchain avoids committing to these choices
 before the language's goals are defined. It also means this repository cannot yet
-execute `.lng` programs.
+execute `.ngbl` programs.

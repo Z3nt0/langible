@@ -7,7 +7,7 @@ workflow. Build, test, lint, typecheck, and formatting checks do not apply yet.
 
 - Verify all relative Markdown links resolve to tracked documents.
 - Run `git diff --cached --check` before the initial commit.
-- Run `git check-attr text eol -- example.lng`; expect `text: set` and `eol: lf`.
+- Run `git check-attr text eol -- example.ngbl`; expect `text: set` and `eol: lf`.
   The example path checks attributes without defining a source program.
 - Inspect the commit identity and GitHub remote.
 - Confirm the local commit matches `origin/main` after publishing.

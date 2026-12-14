@@ -2,7 +2,7 @@
 
 Langible is a programming language project. Its name combines **language** and
 **legible**, pronounced **LAN-juh-buhl**, like *tangible*. Langible source files
-use the `.lng` extension.
+use the `.ngbl` extension.
 
 The project is in the language design stage. Syntax, semantics, implementation
 language, and execution model have not been selected. There is no compiler,
@@ -17,6 +17,6 @@ interpreter, or runnable example yet.
 - [Verification](docs/development/testing.md)
 - [Contributor instructions](AGENTS.md)
 
-The first implementation milestone is to define one small `.lng` program and its
+The first implementation milestone is to define one small `.ngbl` program and its
 expected output, select the implementation language and execution model, then build
 and test the smallest implementation that runs that program.
