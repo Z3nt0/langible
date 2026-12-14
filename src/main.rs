@@ -4,10 +4,14 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
+use std::panic;
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use langible::driver::{self, DriverError};
 use langible::{Diagnostic, compile};
+
+const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 const USAGE: &str = "usage: langible check <source.ngbl>\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl>\n       langible --help\n       langible --version\n";
 
@@ -34,6 +38,7 @@ enum CliError {
     },
     Driver(DriverError),
     Output(io::Error),
+    Thread(io::Error),
 }
 
 impl fmt::Display for CliError {
@@ -65,6 +70,9 @@ impl fmt::Display for CliError {
             }
             Self::Driver(error) => error.fmt(formatter),
             Self::Output(error) => write!(formatter, "could not write compiler output: {error}"),
+            Self::Thread(error) => {
+                write!(formatter, "could not start the compiler thread: {error}")
+            }
         }
     }
 }
@@ -72,7 +80,7 @@ impl fmt::Display for CliError {
 impl Error for CliError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Read { source, .. } | Self::Output(source) => Some(source),
+            Self::Read { source, .. } | Self::Output(source) | Self::Thread(source) => Some(source),
             Self::Source { diagnostic, .. } => Some(diagnostic),
             Self::Driver(error) => Some(error),
             Self::Usage | Self::Extension(_) | Self::InvalidUtf8(_) => None,
@@ -145,7 +153,17 @@ fn execute(command: Command) -> Result<i32, CliError> {
 }
 
 fn main() {
-    let result = arguments(env::args_os().skip(1).collect()).and_then(execute);
+    let args = env::args_os().skip(1).collect();
+    let result = thread::Builder::new()
+        .name(String::from("langible"))
+        .stack_size(COMPILER_STACK_BYTES)
+        .spawn(move || arguments(args).and_then(execute))
+        .map_err(CliError::Thread)
+        .and_then(|handle| {
+            handle
+                .join()
+                .unwrap_or_else(|payload| panic::resume_unwind(payload))
+        });
     let code = match result {
         Ok(code) => code,
         Err(error) => {

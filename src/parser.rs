@@ -1,15 +1,63 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Expression, ExpressionKind, MAX_EXPRESSION_DEPTH, Name, Stage,
-    Statement,
+    BinaryOperator, BindingKind, Expression, ExpressionKind, Function, MAX_NESTING_DEPTH, Name,
+    Parameter, Stage, Statement, Type,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
 
+const NOT_OPERAND_PRECEDENCE: u8 = 3;
+const NEGATE_OPERAND_PRECEDENCE: u8 = 7;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum BlockKind {
+    Function,
+    If,
+    While,
+    For,
+    From,
+}
+
+impl BlockKind {
+    fn from_label(word: &str) -> Option<Self> {
+        match word {
+            "function" => Some(Self::Function),
+            "if" => Some(Self::If),
+            "while" => Some(Self::While),
+            "for" => Some(Self::For),
+            "from" => Some(Self::From),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Function => "function",
+            Self::If => "if",
+            Self::While => "while",
+            Self::For => "for",
+            Self::From => "from",
+        }
+    }
+
+    fn article(self) -> &'static str {
+        match self {
+            Self::If => "an",
+            Self::Function | Self::While | Self::For | Self::From => "a",
+        }
+    }
+}
+
+enum BlockEnd {
+    End,
+    Else,
+}
+
 struct Parser {
     tokens: VecDeque<Token>,
     last_position: Position,
+    in_function: bool,
 }
 
 impl Parser {
@@ -29,12 +77,33 @@ impl Parser {
         Ok(token)
     }
 
+    fn front_word(&self) -> Option<&str> {
+        match self.tokens.front().map(|token| &token.kind) {
+            Some(TokenKind::Word(word)) => Some(word),
+            Some(
+                TokenKind::Text(_)
+                | TokenKind::Integer(_)
+                | TokenKind::Symbol(_)
+                | TokenKind::Newline
+                | TokenKind::EndOfFile,
+            )
+            | None => None,
+        }
+    }
+
     fn at_symbol(&self, expected: Symbol) -> bool {
         matches!(self.tokens.front().map(|token| &token.kind), Some(TokenKind::Symbol(symbol)) if *symbol == expected)
     }
 
     fn at_word(&self, expected: &str) -> bool {
-        matches!(self.tokens.front().map(|token| &token.kind), Some(TokenKind::Word(word)) if word == expected)
+        self.front_word() == Some(expected)
+    }
+
+    fn at_newline(&self) -> bool {
+        matches!(
+            self.tokens.front().map(|token| &token.kind),
+            Some(TokenKind::Newline)
+        )
     }
 
     fn at_end(&self) -> bool {
@@ -45,10 +114,7 @@ impl Parser {
     }
 
     fn skip_newlines(&mut self) -> Result<(), Diagnostic> {
-        while matches!(
-            self.tokens.front().map(|token| &token.kind),
-            Some(TokenKind::Newline)
-        ) {
+        while self.at_newline() {
             self.take()?;
         }
         Ok(())
@@ -74,10 +140,7 @@ impl Parser {
         if self.at_end() {
             return Ok(());
         }
-        if !matches!(
-            self.tokens.front().map(|token| &token.kind),
-            Some(TokenKind::Newline)
-        ) {
+        if !self.at_newline() {
             return Err(Diagnostic::syntax(self.position(), message));
         }
         self.take()?;
@@ -106,6 +169,65 @@ impl Parser {
         }
     }
 
+    fn type_name(&mut self) -> Result<Type, Diagnostic> {
+        let position = self.position();
+        let kind = match self.front_word() {
+            Some("Integer") => Type::Integer,
+            Some("Text") => Type::Text,
+            Some("Boolean") => Type::Boolean,
+            Some("List") => {
+                self.take()?;
+                self.require_word("of", "expected 'of' after 'List'; write 'List of Integer'")?;
+                self.require_word(
+                    "Integer",
+                    "expected 'Integer' after 'List of'; other list element types are not supported",
+                )?;
+                return Ok(Type::IntegerList);
+            }
+            _ => {
+                return Err(Diagnostic::syntax(
+                    position,
+                    "expected a type: Integer, Text, Boolean, or List of Integer",
+                ));
+            }
+        };
+        self.take()?;
+        Ok(kind)
+    }
+
+    fn close(&mut self, kind: BlockKind, opening: Position) -> Result<(), Diagnostic> {
+        let end = self.take()?;
+        if let Some(label) = self.front_word().and_then(BlockKind::from_label) {
+            self.take()?;
+            if label != kind {
+                return Err(Diagnostic::syntax(
+                    end.position,
+                    format!(
+                        "this 'end {}' closes {} '{}' opened at {}:{}",
+                        label.label(),
+                        kind.article(),
+                        kind.label(),
+                        opening.line,
+                        opening.column
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn unclosed(&self, kind: BlockKind, opening: Position) -> Diagnostic {
+        Diagnostic::syntax(
+            self.position(),
+            format!(
+                "expected 'end' to close '{}' opened at {}:{}",
+                kind.label(),
+                opening.line,
+                opening.column
+            ),
+        )
+    }
+
     fn is_collection_start(&self) -> bool {
         self.at_word("from")
             && matches!(
@@ -115,27 +237,33 @@ impl Parser {
             && matches!(self.tokens.get(2).map(|token| &token.kind), Some(TokenKind::Word(word)) if word == "in")
     }
 
+    fn binary_operator(&self) -> Option<(BinaryOperator, u8)> {
+        match self.tokens.front().map(|token| &token.kind) {
+            Some(TokenKind::Symbol(symbol)) => symbol_operator(*symbol),
+            Some(TokenKind::Word(word)) => match word.as_str() {
+                "or" => Some((BinaryOperator::Or, 1)),
+                "and" => Some((BinaryOperator::And, 2)),
+                _ => None,
+            },
+            Some(TokenKind::Text(_) | TokenKind::Integer(_) | TokenKind::Newline)
+            | Some(TokenKind::EndOfFile)
+            | None => None,
+        }
+    }
+
     fn expression(&mut self, minimum: u8, nesting: usize) -> Result<Expression, Diagnostic> {
-        if nesting >= MAX_EXPRESSION_DEPTH {
+        if nesting >= MAX_NESTING_DEPTH {
             return Err(Diagnostic::syntax(
                 self.position(),
                 "expression nesting exceeds 128 levels",
             ));
         }
         let mut left = self.primary(nesting)?;
-        while let Some(Token {
-            kind: TokenKind::Symbol(symbol),
-            position,
-        }) = self.tokens.front()
-        {
-            let Some((operator, precedence)) = binary_operator(*symbol) else {
-                break;
-            };
+        while let Some((operator, precedence)) = self.binary_operator() {
             if precedence < minimum {
                 break;
             }
-            let position = *position;
-            self.take()?;
+            let position = self.take()?.position;
             let right = self.expression(precedence + 1, nesting + 1)?;
             left = Expression::new(
                 ExpressionKind::Binary {
@@ -165,17 +293,35 @@ impl Parser {
                 })?;
                 ExpressionKind::Integer(value)
             }
-            TokenKind::Word(text) if !is_reserved(&text) => ExpressionKind::Name(Name {
-                text,
-                position: token.position,
-            }),
+            TokenKind::Word(text) if text == "true" => ExpressionKind::Boolean(true),
+            TokenKind::Word(text) if text == "false" => ExpressionKind::Boolean(false),
+            TokenKind::Word(text) if text == "not" => ExpressionKind::Not(Box::new(
+                self.expression(NOT_OPERAND_PRECEDENCE, nesting + 1)?,
+            )),
+            TokenKind::Word(text) if !is_reserved(&text) => {
+                let name = Name {
+                    text,
+                    position: token.position,
+                };
+                if self.at_symbol(Symbol::OpenParen) {
+                    self.take()?;
+                    ExpressionKind::Call {
+                        name,
+                        arguments: self.arguments(nesting)?,
+                    }
+                } else {
+                    ExpressionKind::Name(name)
+                }
+            }
             TokenKind::Symbol(Symbol::Minus) => {
                 if matches!(self.tokens.front().map(|token| &token.kind), Some(TokenKind::Integer(digits)) if digits.trim_start_matches('0') == "9223372036854775808")
                 {
                     self.take()?;
                     ExpressionKind::Integer(i64::MIN)
                 } else {
-                    ExpressionKind::Negate(Box::new(self.expression(4, nesting + 1)?))
+                    ExpressionKind::Negate(Box::new(
+                        self.expression(NEGATE_OPERAND_PRECEDENCE, nesting + 1)?,
+                    ))
                 }
             }
             TokenKind::Symbol(Symbol::OpenParen) => {
@@ -197,6 +343,25 @@ impl Parser {
             }
         };
         Expression::new(kind, token.position)
+    }
+
+    fn arguments(&mut self, nesting: usize) -> Result<Vec<Expression>, Diagnostic> {
+        let mut arguments = Vec::new();
+        self.skip_newlines()?;
+        if self.at_symbol(Symbol::CloseParen) {
+            self.take()?;
+            return Ok(arguments);
+        }
+        loop {
+            arguments.push(self.expression(0, nesting + 1)?);
+            self.skip_newlines()?;
+            if self.at_symbol(Symbol::CloseParen) {
+                self.take()?;
+                return Ok(arguments);
+            }
+            self.require_symbol(Symbol::Comma, "expected ',' or ')' after call argument")?;
+            self.skip_newlines()?;
+        }
     }
 
     fn list(&mut self, position: Position, nesting: usize) -> Result<Expression, Diagnostic> {
@@ -230,14 +395,11 @@ impl Parser {
     }
 
     fn collection(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
-        let opening = self.take()?;
+        let opening = self.take()?.position;
         let item = self.name()?;
         self.require_word("in", "expected 'in' after collection item name")?;
         let source = self.expression(0, nesting + 1)?;
-        if !matches!(
-            self.tokens.front().map(|token| &token.kind),
-            Some(TokenKind::Newline)
-        ) {
+        if !self.at_newline() {
             return Err(Diagnostic::syntax(
                 self.position(),
                 "expected a newline after collection source",
@@ -248,14 +410,11 @@ impl Parser {
         loop {
             self.skip_newlines()?;
             if self.at_word("end") {
-                self.take()?;
+                self.close(BlockKind::From, opening)?;
                 break;
             }
             if self.at_end() {
-                return Err(Diagnostic::syntax(
-                    self.position(),
-                    "expected 'end' to close collection",
-                ));
+                return Err(self.unclosed(BlockKind::From, opening));
             }
             let token = self.take()?;
             let stage = match token.kind {
@@ -303,81 +462,220 @@ impl Parser {
                 source: Box::new(source),
                 stages,
             },
-            opening.position,
+            opening,
         )
     }
 
-    fn statement(&mut self) -> Result<Statement, Diagnostic> {
+    fn block(
+        &mut self,
+        kind: BlockKind,
+        opening: Position,
+        depth: usize,
+        allow_else: bool,
+    ) -> Result<(Vec<Statement>, BlockEnd), Diagnostic> {
+        if depth > MAX_NESTING_DEPTH {
+            return Err(Diagnostic::syntax(
+                opening,
+                "block nesting exceeds 128 levels",
+            ));
+        }
+        let mut statements = Vec::new();
+        loop {
+            self.skip_newlines()?;
+            if self.at_end() {
+                return Err(self.unclosed(kind, opening));
+            }
+            if self.at_word("end") {
+                self.close(kind, opening)?;
+                return Ok((statements, BlockEnd::End));
+            }
+            if allow_else && self.at_word("else") {
+                self.take()?;
+                self.finish_line("expected a newline after 'else'")?;
+                return Ok((statements, BlockEnd::Else));
+            }
+            statements.push(self.statement(depth)?);
+            self.finish_line("expected a newline after the statement")?;
+        }
+    }
+
+    fn function(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
+        if depth > 0 {
+            return Err(Diagnostic::syntax(
+                opening,
+                "functions can only be declared at top level",
+            ));
+        }
+        let name = self.name()?;
+        self.require_symbol(Symbol::OpenParen, "expected '(' after the function name")?;
+        let mut parameters = Vec::new();
+        if !self.at_symbol(Symbol::CloseParen) {
+            loop {
+                let name = self.name()?;
+                self.require_symbol(
+                    Symbol::Colon,
+                    "expected ':' and a type after parameter name",
+                )?;
+                parameters.push(Parameter {
+                    name,
+                    kind: self.type_name()?,
+                });
+                if !self.at_symbol(Symbol::Comma) {
+                    break;
+                }
+                self.take()?;
+            }
+        }
+        self.require_symbol(Symbol::CloseParen, "expected ',' or ')' after parameter")?;
+        self.require_word(
+            "returns",
+            "expected 'returns' and a result type after the parameters",
+        )?;
+        let result = self.type_name()?;
+        self.finish_line("expected a newline after the function result type")?;
+        self.in_function = true;
+        let body = self.block(BlockKind::Function, opening, depth + 1, false);
+        self.in_function = false;
+        let (body, _) = body?;
+        Ok(Statement::Function(Function {
+            name,
+            parameters,
+            result,
+            body,
+        }))
+    }
+
+    fn if_statement(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
+        let condition = self.expression(0, depth)?;
+        self.finish_line("expected a newline after the 'if' condition")?;
+        let (then_body, ending) = self.block(BlockKind::If, opening, depth + 1, true)?;
+        let else_body = match ending {
+            BlockEnd::End => Vec::new(),
+            BlockEnd::Else => self.block(BlockKind::If, opening, depth + 1, false)?.0,
+        };
+        Ok(Statement::If {
+            condition,
+            then_body,
+            else_body,
+        })
+    }
+
+    fn while_statement(
+        &mut self,
+        opening: Position,
+        depth: usize,
+    ) -> Result<Statement, Diagnostic> {
+        let condition = self.expression(0, depth)?;
+        self.finish_line("expected a newline after the 'while' condition")?;
+        let (body, _) = self.block(BlockKind::While, opening, depth + 1, false)?;
+        Ok(Statement::While { condition, body })
+    }
+
+    fn for_statement(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
+        self.require_word("each", "expected 'each' after 'for'")?;
+        let item = self.name()?;
+        self.require_word("in", "expected 'in' after the loop item name")?;
+        let source = self.expression(0, depth)?;
+        self.finish_line("expected a newline after the loop source")?;
+        let (body, _) = self.block(BlockKind::For, opening, depth + 1, false)?;
+        Ok(Statement::ForEach { item, source, body })
+    }
+
+    fn statement(&mut self, depth: usize) -> Result<Statement, Diagnostic> {
         let token = self.take()?;
-        match token.kind {
-            TokenKind::Word(word) => match word.as_str() {
-                "let" | "var" => {
-                    let kind = if word == "let" {
-                        BindingKind::Fixed
-                    } else {
-                        BindingKind::Variable
-                    };
-                    let name = self.name()?;
-                    self.require_symbol(Symbol::Equals, "expected '=' after binding name")?;
-                    Ok(Statement::Declare {
-                        kind,
-                        name,
-                        value: self.expression(0, 0)?,
-                    })
-                }
-                "set" => {
-                    let name = self.name()?;
-                    self.require_word("to", "expected 'to' after update target")?;
-                    Ok(Statement::Set {
-                        name,
-                        value: self.expression(0, 0)?,
-                    })
-                }
-                "show" => Ok(Statement::Show(self.expression(0, 0)?)),
-                "end" => Err(Diagnostic::syntax(
-                    token.position,
-                    "unexpected 'end'; no collection block is open",
-                )),
-                _ => Err(Diagnostic::syntax(
-                    token.position,
-                    "expected 'let', 'var', 'set', or 'show'; use 'set' to update an existing binding",
-                )),
-            },
+        let word = match token.kind {
+            TokenKind::Word(word) => word,
             TokenKind::Text(_)
             | TokenKind::Integer(_)
             | TokenKind::Symbol(_)
             | TokenKind::Newline
-            | TokenKind::EndOfFile => Err(Diagnostic::syntax(
+            | TokenKind::EndOfFile => {
+                return Err(Diagnostic::syntax(
+                    token.position,
+                    "expected a declaration, update, 'show', or block statement",
+                ));
+            }
+        };
+        match word.as_str() {
+            "let" | "var" => {
+                let kind = if word == "let" {
+                    BindingKind::Fixed
+                } else {
+                    BindingKind::Variable
+                };
+                let name = self.name()?;
+                self.require_symbol(Symbol::Equals, "expected '=' after binding name")?;
+                Ok(Statement::Declare {
+                    kind,
+                    name,
+                    value: self.expression(0, depth)?,
+                })
+            }
+            "set" => {
+                let name = self.name()?;
+                self.require_word("to", "expected 'to' after update target")?;
+                Ok(Statement::Set {
+                    name,
+                    value: self.expression(0, depth)?,
+                })
+            }
+            "show" if self.in_function => Err(Diagnostic::syntax(
                 token.position,
-                "expected a declaration, update, or 'show' statement",
+                "show is not allowed inside a function; return the value and show it at top level",
+            )),
+            "show" => Ok(Statement::Show(self.expression(0, depth)?)),
+            "return" if !self.in_function => Err(Diagnostic::syntax(
+                token.position,
+                "return is only allowed inside a function",
+            )),
+            "return" => Ok(Statement::Return(self.expression(0, depth)?)),
+            "if" => self.if_statement(token.position, depth),
+            "while" => self.while_statement(token.position, depth),
+            "for" => self.for_statement(token.position, depth),
+            "function" => self.function(token.position, depth),
+            "end" => Err(Diagnostic::syntax(
+                token.position,
+                "unexpected 'end'; no block is open",
+            )),
+            "else" => Err(Diagnostic::syntax(
+                token.position,
+                "unexpected 'else'; it must follow an 'if' block that has no 'else' yet",
+            )),
+            _ => Err(Diagnostic::syntax(
+                token.position,
+                "expected 'let', 'var', 'set', 'show', 'if', 'while', 'for each', 'return', or 'function'; use 'set' to update an existing binding",
             )),
         }
     }
 }
 
 fn is_reserved(word: &str) -> bool {
-    matches!(word, "let" | "var" | "set" | "to" | "show" | "end")
+    matches!(
+        word,
+        "let" | "var" | "set" | "to" | "show" | "end" | "true" | "false" | "not" | "and" | "or"
+    )
 }
 
-fn binary_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
+fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
     match symbol {
-        Symbol::EqualEqual => Some((BinaryOperator::Equal, 1)),
-        Symbol::NotEqual => Some((BinaryOperator::NotEqual, 1)),
-        Symbol::Less => Some((BinaryOperator::Less, 1)),
-        Symbol::LessEqual => Some((BinaryOperator::LessEqual, 1)),
-        Symbol::Greater => Some((BinaryOperator::Greater, 1)),
-        Symbol::GreaterEqual => Some((BinaryOperator::GreaterEqual, 1)),
-        Symbol::Plus => Some((BinaryOperator::Add, 2)),
-        Symbol::Minus => Some((BinaryOperator::Subtract, 2)),
-        Symbol::Star => Some((BinaryOperator::Multiply, 3)),
-        Symbol::Slash => Some((BinaryOperator::Divide, 3)),
-        Symbol::Percent => Some((BinaryOperator::Remainder, 3)),
+        Symbol::EqualEqual => Some((BinaryOperator::Equal, 4)),
+        Symbol::NotEqual => Some((BinaryOperator::NotEqual, 4)),
+        Symbol::Less => Some((BinaryOperator::Less, 4)),
+        Symbol::LessEqual => Some((BinaryOperator::LessEqual, 4)),
+        Symbol::Greater => Some((BinaryOperator::Greater, 4)),
+        Symbol::GreaterEqual => Some((BinaryOperator::GreaterEqual, 4)),
+        Symbol::Plus => Some((BinaryOperator::Add, 5)),
+        Symbol::Minus => Some((BinaryOperator::Subtract, 5)),
+        Symbol::Star => Some((BinaryOperator::Multiply, 6)),
+        Symbol::Slash => Some((BinaryOperator::Divide, 6)),
+        Symbol::Percent => Some((BinaryOperator::Remainder, 6)),
         Symbol::Equals
         | Symbol::OpenParen
         | Symbol::CloseParen
         | Symbol::OpenBracket
         | Symbol::CloseBracket
-        | Symbol::Comma => None,
+        | Symbol::Comma
+        | Symbol::Colon => None,
     }
 }
 
@@ -385,6 +683,7 @@ pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, Diagnostic> {
     let mut parser = Parser {
         tokens: tokens.into(),
         last_position: Position { line: 1, column: 1 },
+        in_function: false,
     };
     let mut statements = Vec::new();
     loop {
@@ -392,7 +691,7 @@ pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, Diagnostic> {
         if parser.at_end() {
             return Ok(statements);
         }
-        statements.push(parser.statement()?);
+        statements.push(parser.statement(0)?);
         parser.finish_line("expected a newline after the statement")?;
     }
 }

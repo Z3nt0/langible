@@ -22,6 +22,7 @@ pub(crate) enum Symbol {
     OpenBracket,
     CloseBracket,
     Comma,
+    Colon,
 }
 
 pub(crate) enum TokenKind {
@@ -149,6 +150,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             '[' => TokenKind::Symbol(Symbol::OpenBracket),
             ']' => TokenKind::Symbol(Symbol::CloseBracket),
             ',' => TokenKind::Symbol(Symbol::Comma),
+            ':' => TokenKind::Symbol(Symbol::Colon),
             '.' => {
                 return Err(Diagnostic::syntax(
                     position,

@@ -21,8 +21,8 @@ impl CompiledProgram {
 pub fn compile(source: &str) -> Result<CompiledProgram, Diagnostic> {
     let tokens = lexer::lex(source)?;
     let statements = parser::parse(tokens)?;
-    let validated = validate::validate(statements)?;
+    let program = validate::validate(statements)?;
     Ok(CompiledProgram {
-        rust_source: codegen::generate(&validated),
+        rust_source: codegen::generate(&program),
     })
 }

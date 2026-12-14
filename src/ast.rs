@@ -1,11 +1,39 @@
 use crate::{Diagnostic, Position};
 
-pub(crate) const MAX_EXPRESSION_DEPTH: usize = 128;
+pub(crate) const MAX_NESTING_DEPTH: usize = 128;
 
 #[derive(Clone, Copy)]
 pub(crate) enum BindingKind {
     Fixed,
     Variable,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Type {
+    Text,
+    Integer,
+    Boolean,
+    IntegerList,
+}
+
+impl Type {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Integer => "integer",
+            Self::Boolean => "boolean",
+            Self::IntegerList => "integer list",
+        }
+    }
+
+    pub fn rust_type(self) -> &'static str {
+        match self {
+            Self::Text => "&'static str",
+            Self::Integer => "i64",
+            Self::Boolean => "bool",
+            Self::IntegerList => "Vec<i64>",
+        }
+    }
 }
 
 pub(crate) struct Name {
@@ -26,6 +54,8 @@ pub(crate) enum BinaryOperator {
     LessEqual,
     Greater,
     GreaterEqual,
+    And,
+    Or,
 }
 
 pub(crate) struct Expression {
@@ -37,13 +67,19 @@ pub(crate) struct Expression {
 pub(crate) enum ExpressionKind {
     Text(String),
     Integer(i64),
+    Boolean(bool),
     Name(Name),
     List(Vec<Expression>),
     Negate(Box<Expression>),
+    Not(Box<Expression>),
     Binary {
         left: Box<Expression>,
         operator: BinaryOperator,
         right: Box<Expression>,
+    },
+    Call {
+        name: Name,
+        arguments: Vec<Expression>,
     },
     Collection {
         item: Name,
@@ -65,11 +101,15 @@ pub(crate) enum Stage {
 impl Expression {
     pub fn new(kind: ExpressionKind, position: Position) -> Result<Self, Diagnostic> {
         let depth = match &kind {
-            ExpressionKind::Text(_) | ExpressionKind::Integer(_) | ExpressionKind::Name(_) => 1,
-            ExpressionKind::List(items) => {
-                items.iter().map(|item| item.depth).max().unwrap_or(0) + 1
-            }
-            ExpressionKind::Negate(value) => value.depth + 1,
+            ExpressionKind::Text(_)
+            | ExpressionKind::Integer(_)
+            | ExpressionKind::Boolean(_)
+            | ExpressionKind::Name(_) => 1,
+            ExpressionKind::List(items)
+            | ExpressionKind::Call {
+                arguments: items, ..
+            } => items.iter().map(|item| item.depth).max().unwrap_or(0) + 1,
+            ExpressionKind::Negate(value) | ExpressionKind::Not(value) => value.depth + 1,
             ExpressionKind::Binary { left, right, .. } => left.depth.max(right.depth) + 1,
             ExpressionKind::Collection { source, stages, .. } => {
                 stages
@@ -85,7 +125,7 @@ impl Expression {
                     + 1
             }
         };
-        if depth > MAX_EXPRESSION_DEPTH {
+        if depth > MAX_NESTING_DEPTH {
             return Err(Diagnostic::syntax(
                 position,
                 "expression nesting exceeds 128 levels",
@@ -99,6 +139,18 @@ impl Expression {
     }
 }
 
+pub(crate) struct Parameter {
+    pub name: Name,
+    pub kind: Type,
+}
+
+pub(crate) struct Function {
+    pub name: Name,
+    pub parameters: Vec<Parameter>,
+    pub result: Type,
+    pub body: Vec<Statement>,
+}
+
 pub(crate) enum Statement {
     Declare {
         kind: BindingKind,
@@ -110,4 +162,20 @@ pub(crate) enum Statement {
         value: Expression,
     },
     Show(Expression),
+    If {
+        condition: Expression,
+        then_body: Vec<Statement>,
+        else_body: Vec<Statement>,
+    },
+    While {
+        condition: Expression,
+        body: Vec<Statement>,
+    },
+    ForEach {
+        item: Name,
+        source: Expression,
+        body: Vec<Statement>,
+    },
+    Return(Expression),
+    Function(Function),
 }

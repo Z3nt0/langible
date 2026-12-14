@@ -6,13 +6,15 @@
 - The compiler uses Rust 2024 and Cargo, requires Rust 1.96 or later, and has no
   third-party dependencies. Keep Cargo.lock versioned.
 - Read the [first compiler contract](docs/specs/first-compiler.md),
-  [numbers and collections contract](docs/specs/numbers-and-collections.md), and
+  [numbers and collections contract](docs/specs/numbers-and-collections.md),
+  [functions and control-flow contract](docs/specs/functions-and-control-flow.md), and
   [compiler architecture](docs/architecture/compiler.md) before changing compiler
   stages or the native build driver.
 - Preserve selected syntax conventions and the Rust-generation backend. Agree on
   new language contracts before expanding the compiler; mark unresolved features
-  as draft. The compiler supports text, checked 64-bit integers, comparisons, and
-  eager integer lists; broader language features remain unimplemented.
+  as draft. The compiler supports text, checked 64-bit integers, comparisons, Booleans,
+  eager integer lists, typed value functions, and `if`/`while`/`for each` blocks;
+  broader language features remain unimplemented.
 - Use UTF-8 text and LF line endings for `.ngbl` files. Do not assume an existing
   programming language's grammar applies to Langible.
 - Maintain [commands](docs/development/commands.md) and

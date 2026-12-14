@@ -1,0 +1,27 @@
+function passing_total(scores: List of Integer, pass_mark: Integer) returns Integer
+    var total = 0
+    for each score in scores
+        if score >= pass_mark
+            set total to total + score
+        end if
+    end for
+    return total
+end function
+
+function is_strong(score: Integer) returns Boolean
+    return score >= 90 and not score > 100
+end function
+
+let scores = [72, 91, 84]
+show passing_total(scores, 80)
+
+let strong = from score in scores
+    keep where is_strong(score)
+end from
+show strong
+
+var countdown = 3
+while countdown > 0
+    show countdown
+    set countdown to countdown - 1
+end while
