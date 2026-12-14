@@ -26,7 +26,7 @@ Rust syntax or semantic rule.
 | `main` | Parse CLI arguments, read UTF-8 source, render user-facing errors |
 | `lexer` | Recognize tokens and retain source positions |
 | `parser` | Produce source statements and expressions |
-| `validate` | Resolve names and enforce binding-update rules |
+| `validate` | Resolve names, infer types, enforce binding updates and query item scope |
 | `codegen` | Emit Rust from validated statements, escaping text as data |
 | `driver` | Stage files, invoke `rustc`, publish outputs, execute on `run`, clean up |
 | `diagnostic` | Structured source diagnostics shared by frontend stages |
@@ -35,10 +35,26 @@ The frontend library has no process or filesystem dependency. The driver consume
 only validated generated source. `check` uses the frontend without invoking a
 backend. No source program is executed during `check` or `build`.
 
-For this text-only milestone, generated bindings refer to immutable Rust string
-literals. Reassigning a source `var` changes which text value it denotes; it does
-not mutate a shared string. Numeric types, general ownership, and collection
-representations require later specifications.
+Validated expressions carry text, integer, Boolean, or integer-list types. Generated
+scalars use immutable Rust string literals, `i64`, or `bool`. Integer lists use
+`Vec<i64>`. Referenced lists are copied when an owned value is needed, while display
+borrows an existing list. Updating a `var` changes its binding without changing
+another binding's snapshot. General mutable values and ownership remain future work.
+
+Arithmetic lowers to checked integer methods, with explicit zero checks for division
+and remainder. Failure helpers return source-positioned errors through generated
+code rather than panicking. Integer list display uses explicit separators, not Rust
+debug formatting. These decisions implement the
+[numeric/list contract](../specs/numbers-and-collections.md).
+
+Each query source is evaluated once. Eager stages use separate loops or a stable
+sort, retaining written order, duplicates, and error timing. Each query item has a
+unique binding ID scoped to its per-item expressions; after transformation it
+denotes the next stage's value. No optimizer reorders these operations. Source AST
+depth and parser recursion are bounded to reject excessive expression nesting.
+
+Checked arithmetic and stable-sort behavior were verified against the installed
+Rust 1.96 standard-library documentation. Runtime performance has not been measured.
 
 ## Files and processes
 
@@ -51,7 +67,8 @@ explicit, including failure paths, and cleanup errors are reported.
 
 The CLI maps frontend errors back to the original `.ngbl` path and character
 position. Backend failures are reported as toolchain failures without displaying
-generated source or internal stack traces. Output failures return nonzero status.
+generated source or internal stack traces. Generated-program arithmetic/count errors
+report their source line and column and exit one. Output failures return nonzero status.
 
 No application framework, persistence, authentication, network integration, or
 deployment service belongs to this compiler milestone.

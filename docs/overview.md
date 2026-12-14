@@ -7,8 +7,9 @@ creator. The first application use case remains open.
 
 The [selected syntax direction](specs/language-syntax.md) uses compact declarations,
 explicit `set` updates, descriptive collection operations, and `end` blocks.
-The [first compiler milestone](specs/first-compiler.md) implements a text-only
-subset with `show` output. Numeric and collection examples remain unimplemented.
+The [first compiler milestone](specs/first-compiler.md) established text output.
+The [numbers and collections extension](specs/numbers-and-collections.md) adds
+checked 64-bit arithmetic, integer comparisons, and eager integer-list pipelines.
 Rust-comparable runtime performance is a target, not a measured result.
 
 ## Current structure
@@ -43,5 +44,6 @@ network integrations. Rust and the platform linker are build-time requirements.
 - Platforms beyond the verified Windows x64 target.
 - Distribution model. The source is licensed under MIT.
 
-The first compiler can check, build, and run text-only `.ngbl` programs. This
-implementation does not make the broader language specification complete.
+The compiler can check, build, and run `.ngbl` programs using text, integers,
+comparison results, and integer lists. The broader language specification remains
+incomplete.

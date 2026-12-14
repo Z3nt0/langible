@@ -1,6 +1,6 @@
 # Numbers and collections
 
-Status: next compiler acceptance contract, approved number/list model on 2026-12-14.
+Status: implemented compiler contract, approved number/list model on 2026-12-14.
 
 The creator approved signed 64-bit integers with checked arithmetic and eager
 integer lists. This extends the [first compiler contract](first-compiler.md),
@@ -8,7 +8,7 @@ preserving existing text programs, binding rules, and CLI behavior.
 
 ## Integers and expressions
 
-- Decimal integer literals range from `-9223372036854775808` to
+- ASCII decimal integer literals range from `-9223372036854775808` to
   `9223372036854775807`. Leading zeros do not change the base. Out-of-range
   literals are source errors. Decimal fractions, exponents, and other bases remain
   unsupported.
@@ -68,7 +68,8 @@ The item name refers to the current stage's item. A filter after transformation
 sees the transformed values. It is scoped to per-item stage expressions and is
 unavailable after `end` or inside `take`'s count expression. Outer bindings are
 readable. Item names cannot shadow an existing binding or enclosing item name in
-this milestone. Nested pipelines use distinct item names.
+this milestone. Overlapping item scopes require distinct names; an outer item is
+not in scope while its own source expression is being evaluated.
 
 `from`, `in`, `keep`, `where`, `transform`, `each`, `take`, `sort`, and `ascending`
 are contextual words, preserving their earlier use as binding names. A query

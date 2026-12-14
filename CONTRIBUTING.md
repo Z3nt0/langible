@@ -8,7 +8,8 @@ Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT
 ## Before you start
 
 Read the [overview](docs/overview.md), the [selected syntax direction](docs/specs/language-syntax.md),
-and the [first compiler contract](docs/specs/first-compiler.md). Before changing a
+the [first compiler contract](docs/specs/first-compiler.md), and the
+[numbers/list contract](docs/specs/numbers-and-collections.md). Before changing a
 compiler stage or the native build driver, also read the
 [compiler architecture](docs/architecture/compiler.md).
 

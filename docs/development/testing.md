@@ -11,6 +11,17 @@ invalid UTF-8, invalid programs, source-like text staying literal, existing-outp
 protection, filenames with spaces and Unicode, default outputs, and backend failures.
 The native-binary test removes its own source fixture and runs with an empty PATH.
 
+`tests/numbers_collections.rs` covers integer bounds, checked arithmetic, precedence,
+type-preserving updates, comparison results, eager integer-list stages, duplicate
+and snapshot preservation, contextual words, nested sources, item scopes, malformed
+syntax, nesting limits, and runtime failure positions. Runtime-error cases set
+`RUST_BACKTRACE=1` and require readable errors without Rust panic output.
+
+The numeric/list contract was specified with new failing tests before implementation.
+The first observed failure was `show 42` being rejected by the text-only lexer. The
+old rejection of integer literals was replaced with a fractional-literal rejection
+as part of that approved language expansion, in a separate specification/test commit.
+
 The first runtime acceptance test was observed failing against the Cargo stub's
 `Hello, world!` output before implementation. Current tests require exact source
 program output rather than matching the generated Rust's incidental structure.
@@ -38,14 +49,15 @@ acceptance suite and by exercising the checked-in example, not by these checks.
 
 The [syntax specification](../specs/language-syntax.md) includes intended acceptance
 cases for binding updates, rejected updates, ordered collection operations,
-duplicate preservation, empty results, and block boundaries. Its numeric, collection,
-and block examples remain unimplemented. The first text-only milestone is specified
-separately in the [first compiler contract](../specs/first-compiler.md).
+duplicate preservation, empty results, and block boundaries. These now have
+executable coverage under the [numbers/list contract](../specs/numbers-and-collections.md).
+The original text milestone remains documented in the
+[first compiler contract](../specs/first-compiler.md).
 
 Resolve the remaining language behavior before implementing those cases. Then
 derive executable tests from the agreed outcomes, observe their intended failures,
-and implement the next slice. Numeric width, overflow, ownership, functions, and
-collection execution cannot be inferred from the Rust backend.
+and implement the next slice. Additional numeric types, general ownership,
+functions, and further collection behavior cannot be inferred from the Rust backend.
 
 ## Human evaluation
 
