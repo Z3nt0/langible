@@ -7,14 +7,14 @@ workflow. Build, test, lint, typecheck, and formatting checks do not apply yet.
 
 - Verify all relative Markdown links resolve to tracked documents.
 - Run `git diff --cached --check` before the initial commit.
-- Run `git check-attr text eol -- example.clr`; expect `text: set` and `eol: lf`.
+- Run `git check-attr text eol -- example.lng`; expect `text: set` and `eol: lf`.
   The example path checks attributes without defining a source program.
 - Inspect the commit identity and GitHub remote.
 - Confirm the local commit matches `origin/main` after publishing.
 - Confirm a clean working tree and the independent T3 Code project registration.
 
 These checks validate repository setup. They do not evaluate agent behavior or
-demonstrate that any Claro program can execute.
+demonstrate that any Langible program can execute.
 
 ## Future implementation tests
 

@@ -3,14 +3,14 @@
 The documentation starter requires Git. No SDK, runtime, framework, or package
 manager is required yet.
 
-The initial local checkout is at `C:\Users\anthony\anthony-git\claro`.
+The local checkout is at `C:\Users\anthony\anthony-git\langible`.
 
 For another checkout, authenticate to GitHub with an account that has access to the
 private repository, then run:
 
 ```sh
-git clone https://github.com/Z3nt0/claro.git
-cd claro
+git clone https://github.com/Z3nt0/langible.git
+cd langible
 ```
 
 Check the repository's effective commit identity before committing:

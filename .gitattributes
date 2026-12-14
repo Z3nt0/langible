@@ -1,5 +1,5 @@
 * text=auto
 *.md text eol=lf
-*.clr text eol=lf
+*.lng text eol=lf
 .gitattributes text eol=lf
 .gitignore text eol=lf
