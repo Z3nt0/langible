@@ -65,7 +65,7 @@ fn displays_integer_literals_instead_of_rejecting_them() {
 #[test]
 fn evaluates_checked_arithmetic_with_precedence_and_signed_bounds() {
     assert_output(
-        "var total = 10\nset total to total + 2 * 3\nshow total\nshow (10 + 2) * 3\nshow 7 / 3\nshow -7 / 3\nshow -7 % 3\nshow 7 % -3\nshow 20 - 5 - 3\nshow -9223372036854775808\nshow 9223372036854775807\nshow 00042\n",
+        "var total = 10\nset total to total + 2 * 3\nshow total\nshow (10 + 2) * 3\nshow quotient(7, 3)\nshow quotient(-7, 3)\nshow remainder(-7, 3)\nshow remainder(7, -3)\nshow 20 - 5 - 3\nshow -9223372036854775808\nshow 9223372036854775807\nshow 00042\n",
         "16\n36\n2\n-2\n-1\n1\n12\n-9223372036854775808\n9223372036854775807\n42\n",
     );
 }
@@ -219,10 +219,10 @@ fn reports_checked_arithmetic_errors_without_rust_panics() {
         ("-9223372036854775808 - 1", "integer overflow"),
         ("9223372036854775807 * 2", "integer overflow"),
         ("-(-9223372036854775808)", "integer overflow"),
-        ("-9223372036854775808 / -1", "integer overflow"),
-        ("-9223372036854775808 % -1", "integer overflow"),
-        ("1 / 0", "division by zero"),
-        ("1 % 0", "division by zero"),
+        ("quotient(-9223372036854775808, -1)", "integer overflow"),
+        ("remainder(-9223372036854775808, -1)", "integer overflow"),
+        ("quotient(1, 0)", "division by zero"),
+        ("remainder(1, 0)", "division by zero"),
     ] {
         let source = format!("show {expression}");
         assert!(
@@ -242,10 +242,10 @@ fn reports_checked_arithmetic_errors_without_rust_panics() {
 
 #[test]
 fn reports_runtime_operator_positions_and_left_to_right_errors() {
-    let output = run("show (1 / 0) + (9223372036854775807 + 1)");
+    let output = run("show quotient(1, 0) + (9223372036854775807 + 1)");
     assert_eq!(output.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("runtime error at 1:9: division by zero")
+        String::from_utf8_lossy(&output.stderr).contains("runtime error at 1:6: division by zero")
     );
 }
 
@@ -262,15 +262,15 @@ fn rejects_negative_take_counts_and_evaluates_empty_input_counts() {
 #[test]
 fn preserves_eager_stage_errors_and_skips_filtered_out_items() {
     let output =
-        run("let result = from n in [0]\n transform each 10 / n\n take 0\nend\nshow result");
+        run("let result = from n in [0]\n transform each quotient(10, n)\n take 0\nend\nshow result");
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("division by zero"));
     assert_output(
-        "let result = from n in [0]\n take 0\n transform each 10 / n\nend\nshow result",
+        "let result = from n in [0]\n take 0\n transform each quotient(10, n)\nend\nshow result",
         "[]\n",
     );
     assert_output(
-        "let result = from n in [0]\n keep where n > 0\n transform each 10 / n\nend\nshow result",
+        "let result = from n in [0]\n keep where n > 0\n transform each quotient(10, n)\nend\nshow result",
         "[]\n",
     );
 }

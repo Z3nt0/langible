@@ -7,7 +7,8 @@
   third-party dependencies. Keep Cargo.lock versioned.
 - Read the [first compiler contract](docs/specs/first-compiler.md),
   [numbers and collections contract](docs/specs/numbers-and-collections.md),
-  [functions and control-flow contract](docs/specs/functions-and-control-flow.md), and
+  [functions and control-flow contract](docs/specs/functions-and-control-flow.md),
+  [readability revisions](docs/specs/readability-revisions.md), and
   [compiler architecture](docs/architecture/compiler.md) before changing compiler
   stages or the native build driver.
 - Preserve selected syntax conventions and the Rust-generation backend. Agree on

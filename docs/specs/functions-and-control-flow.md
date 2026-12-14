@@ -127,8 +127,9 @@ Precedence, strongest to weakest:
 7. `and`.
 8. `or`.
 
-Thus `not score >= 80` means `not (score >= 80)`. Parentheses remain available for
-clarity. Comparisons still require integers; Boolean and text equality are deferred.
+The [readability revisions](readability-revisions.md) reject forms whose meaning
+depends on this table: `not` directly before a comparison must be written
+`not (score >= 80)`, and mixing `and` with `or` requires parentheses. Comparisons still require integers; Boolean and text equality are deferred.
 There is no implicit Boolean/integer conversion or new comparison chaining.
 
 Reserve `true`, `false`, `not`, `and`, and `or` so their meaning cannot be changed by

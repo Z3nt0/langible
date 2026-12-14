@@ -91,7 +91,7 @@ fn supports_all_parameter_and_result_types_and_forward_calls() {
 fn checks_functions_without_a_backend_or_execution() {
     let output = invoke(
         "check",
-        "function fail() returns Integer\n return 1 / 0\nend function\nshow fail()",
+        "function fail() returns Integer\n return quotient(1, 0)\nend function\nshow fail()",
         false,
     );
     assert!(
@@ -106,11 +106,11 @@ fn checks_functions_without_a_backend_or_execution() {
 #[test]
 fn uses_pure_calls_in_eager_collection_stages() {
     assert_output(
-        "function qualifies(n: Integer) returns Boolean\n return n >= 80 and not n > 95\nend function\nfunction adjust(n: Integer) returns Integer\n return n + 5\nend function\nfunction adjusted(items: List of Integer) returns List of Integer\n return from score in items\n  keep where qualifies(score)\n  transform each adjust(score)\n end from\nend function\nshow adjusted([72, 91, 84, 99])",
+        "function qualifies(n: Integer) returns Boolean\n return n >= 80 and not (n > 95)\nend function\nfunction adjust(n: Integer) returns Integer\n return n + 5\nend function\nfunction adjusted(items: List of Integer) returns List of Integer\n return from score in items\n  keep where qualifies(score)\n  transform each adjust(score)\n end from\nend function\nshow adjusted([72, 91, 84, 99])",
         "[96, 89]\n",
     );
     assert_runtime_error(
-        "function divide(n: Integer) returns Integer\n return 10 / n\nend function\nshow from item in [0]\n transform each divide(item)\n take 0\nend from",
+        "function divide(n: Integer) returns Integer\n return quotient(10, n)\nend function\nshow from item in [0]\n transform each divide(item)\n take 0\nend from",
         "division by zero",
     );
 }
@@ -118,11 +118,11 @@ fn uses_pure_calls_in_eager_collection_stages() {
 #[test]
 fn evaluates_boolean_operators_with_documented_precedence_and_short_circuiting() {
     assert_output(
-        "show true\nshow false\nshow not false\nshow true or false and false\nshow (true or false) and false\nshow not 2 >= 3 and 1 + 2 == 3\nshow not not true\nshow false and 1 / 0 > 0\nshow true or 1 / 0 > 0\nvar enabled = true\nset enabled to false\nshow enabled\nshow from item in [0, 2]\n keep where item != 0 and 10 / item > 1\nend from",
+        "show true\nshow false\nshow not false\nshow true or (false and false)\nshow (true or false) and false\nshow not (2 >= 3) and 1 + 2 == 3\nshow not not true\nshow false and quotient(1, 0) > 0\nshow true or quotient(1, 0) > 0\nvar enabled = true\nset enabled to false\nshow enabled\nshow from item in [0, 2]\n keep where item != 0 and quotient(10, item) > 1\nend from",
         "true\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\n[2]\n",
     );
-    assert_runtime_error("show true and 1 / 0 > 0", "division by zero");
-    assert_runtime_error("show false or 1 / 0 > 0", "division by zero");
+    assert_runtime_error("show true and quotient(1, 0) > 0", "division by zero");
+    assert_runtime_error("show false or quotient(1, 0) > 0", "division by zero");
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn rejects_invalid_boolean_types_even_in_skipped_operands_and_reserves_words() {
 #[test]
 fn branches_and_while_loops_observe_updates_and_skip_unselected_work() {
     assert_output(
-        "var count = 0\nwhile count < 3\n let step = count + 1\n set count to step\n show count\nend while\nwhile false\n show 1 / 0\nend while\nif count == 3\n show \"selected\"\nelse\n show 1 / 0\nend if\nif false\n show 1 / 0\nelse\n show \"other\"\nend if\nif true\n let local = 1\n show local\nelse\n let local = 2\n show local\nend if\nlet local = 3\nshow local",
+        "var count = 0\nwhile count < 3\n let step = count + 1\n set count to step\n show count\nend while\nwhile false\n show quotient(1, 0)\nend while\nif count == 3\n show \"selected\"\nelse\n show quotient(1, 0)\nend if\nif false\n show quotient(1, 0)\nelse\n show \"other\"\nend if\nif true\n let local = 1\n show local\nelse\n let local = 2\n show local\nend if\nlet local = 3\nshow local",
         "1\n2\n3\nselected\nother\n1\n3\n",
     );
 }
@@ -158,7 +158,7 @@ fn branches_and_while_loops_observe_updates_and_skip_unselected_work() {
 #[test]
 fn iterates_a_snapshot_in_order_with_duplicates_and_nested_loops() {
     assert_output(
-        "var items = [3, 1, 3]\nfor each item in items\n set items to [9]\n let current = item\n show current\nend for\nshow items\nfor each empty in []\n show 1 / 0\nend for\nfor each outer in [1, 2]\n for each inner in [3, 4]\n  show outer * 10 + inner\n end for\nend for",
+        "var items = [3, 1, 3]\nfor each item in items\n set items to [9]\n let current = item\n show current\nend for\nshow items\nfor each empty in []\n show quotient(1, 0)\nend for\nfor each outer in [1, 2]\n for each inner in [3, 4]\n  show outer * 10 + inner\n end for\nend for",
         "3\n1\n3\n[9]\n13\n14\n23\n24\n",
     );
 }
@@ -166,7 +166,7 @@ fn iterates_a_snapshot_in_order_with_duplicates_and_nested_loops() {
 #[test]
 fn early_return_exits_nested_control_flow_and_skips_later_runtime_errors() {
     assert_output(
-        "function first_positive(items: List of Integer) returns Integer\n for each item in items\n  if item > 0\n   while true\n    return item\n   end while\n  end if\n end for\n return 0\nend function\nfunction choose() returns Integer\n if true\n  return 4\n else\n  return 1 / 0\n end if\nend function\nshow first_positive([-1, 7, 9])\nshow first_positive([])\nshow choose()",
+        "function first_positive(items: List of Integer) returns Integer\n for each item in items\n  if item > 0\n   while true\n    return item\n   end while\n  end if\n end for\n return 0\nend function\nfunction choose() returns Integer\n if true\n  return 4\n else\n  return quotient(1, 0)\n end if\nend function\nshow first_positive([-1, 7, 9])\nshow first_positive([])\nshow choose()",
         "7\n0\n4\n",
     );
 }
@@ -382,12 +382,12 @@ fn copies_lists_across_calls_and_keeps_local_updates_private() {
 #[test]
 fn evaluates_call_arguments_left_to_right_and_reports_function_source_errors() {
     assert_runtime_error(
-        "function add(a: Integer, b: Integer) returns Integer\n return a + b\nend function\nshow add(1 / 0, 9223372036854775807 + 1)",
-        "runtime error at 4:12: division by zero",
+        "function add(a: Integer, b: Integer) returns Integer\n return a + b\nend function\nshow add(quotient(1, 0), 9223372036854775807 + 1)",
+        "runtime error at 4:10: division by zero",
     );
     assert_runtime_error(
-        "function fail() returns Integer\n return 1 / 0\nend function\nshow fail()",
-        "runtime error at 2:11: division by zero",
+        "function fail() returns Integer\n return quotient(1, 0)\nend function\nshow fail()",
+        "runtime error at 2:9: division by zero",
     );
 }
 
