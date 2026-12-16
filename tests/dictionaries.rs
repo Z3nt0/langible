@@ -27,6 +27,37 @@ fn run(source: &str, stdout: &str, stderr: &str) {
 }
 
 #[test]
+fn score_report_uses_an_inclusive_cutoff_and_roster_order() {
+    let source = include_str!("../examples/score-report.ngbl");
+    run(
+        source,
+        "Passing score\n80\nQualifying scores\n{\"Ben\" to 91, \"Cai\" to 84, \"Dee\" to 80}\nTotal qualified\n3\n",
+        "",
+    );
+    run(
+        &source.replace("Let passing_score be 80.", "Let passing_score be 85."),
+        "Passing score\n85\nQualifying scores\n{\"Ben\" to 91}\nTotal qualified\n1\n",
+        "",
+    );
+    run(
+        &source.replace("Let passing_score be 80.", "Let passing_score be 92."),
+        "Passing score\n92\nQualifying scores\n{}\nTotal qualified\n0\n",
+        "",
+    );
+}
+
+#[test]
+fn score_report_rejects_a_text_score() {
+    let source = include_str!("../examples/score-report.ngbl");
+    let invalid = source.replace(r#""Cai" to 84"#, r#""Cai" to "84""#);
+    let error = compile(&invalid).err().expect("scores must be integers");
+    assert!(
+        error.to_string().contains("expected integer, found text"),
+        "{error}"
+    );
+}
+
+#[test]
 fn displays_both_literal_forms_and_uses_a_lazy_typed_fallback() {
     run(
         r#"let scores = dictionary

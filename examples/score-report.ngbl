@@ -1,0 +1,25 @@
+Let passing_score be 80.
+
+Let scores be dictionary
+    "Ana" to 72
+    "Ben" to 91
+    "Cai" to 84
+    "Dee" to 80
+end dictionary.
+
+Let qualifying_scores start at empty Dictionary of Text to Integer.
+Let qualified_count start at 0.
+
+for each name, score in scores
+    If score >= passing_score:
+        Set qualifying_scores to qualifying_scores adding name as score.
+        Set qualified_count to qualified_count + 1.
+    End.
+end for
+
+Show "Passing score".
+Show passing_score.
+Show "Qualifying scores".
+Show qualifying_scores.
+Show "Total qualified".
+Show qualified_count.
