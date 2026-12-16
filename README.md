@@ -36,7 +36,7 @@ happening:
 Readable doesn't have to mean slow. The compiler turns `.ngbl` source into Rust and
 uses `rustc` to build native executables. In the first
 [performance baseline](docs/development/performance.md), arithmetic kept up with
-handwritten Rust, while lists and dictionaries were much slower. Whether Langible is
+handwritten Rust, while list pipelines and dictionaries were much slower. Whether Langible is
 actually easier to read, review, and safely edit has not been tested with users yet.
 
 ## What it looks like

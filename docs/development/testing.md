@@ -37,6 +37,13 @@ The suite also runs the [score report](../specs/score-report.md) with the sample
 cutoff, a higher cutoff, and a cutoff that leaves zero matches. It checks that a
 score entered as text is rejected.
 
+Three more tests protect value behavior where the compiler skips a copy: updates
+whose key or value reads the same dictionary, loops whose source changes in a nested
+block, and functions that return or loop over the caller's collections. They passed
+before and after that change. The change was also checked once with 800 randomly
+generated programs, whose output, errors, and exit codes matched the previous
+compiler. That generator is not in the repository.
+
 `tests/functions_control_flow.rs` covers typed signatures and calls, forward and
 mutual recursion, the 128-call depth limit, return coverage, `if`/`while`/`for each`
 execution and snapshots, `else if` chain order and scoping, early return, lexical scopes and shadowing, parameter-only

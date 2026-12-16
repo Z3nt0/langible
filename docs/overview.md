@@ -17,7 +17,7 @@ grouping. The [dictionary contract](specs/dictionaries.md) adds ordered key-valu
 explicit updates, and lookups with a required fallback.
 Rust-comparable runtime performance is a target. The
 [performance baseline](development/performance.md) meets it for arithmetic but not
-for function calls, lists, or dictionaries.
+for function calls, list pipelines, or dictionaries.
 
 ## Current structure
 

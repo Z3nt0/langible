@@ -1,9 +1,9 @@
 # Performance baseline
 
 This compares native Langible programs with handwritten Rust on the same work.
-In the recorded run, Langible kept up on plain arithmetic. It took about twice as
-long on function calls, about five times as long on lists, and over twenty times
-as long on dictionary updates.
+In the recorded run, Langible kept up on plain arithmetic and came close on list
+searches. Function calls took about twice as long, list pipelines over four times
+as long, and dictionary updates over eleven times as long.
 
 ## Run it
 
@@ -21,32 +21,48 @@ A ratio above 1 means Langible was slower.
 
 | Workload | What it does | Langible | Rust | Ratio |
 | --- | --- | --- | --- | --- |
-| startup | Print one word | 20.8 (19.5-22.7) | 20.9 (19.4-23.8) | 0.99x |
-| arithmetic | Longest Collatz chain from 1 to 1,000,000 | 252.1 (249.4-255.8) | 308.6 (306.2-310.2) | 0.82x |
-| calls | Recursive Fibonacci of 40 | 759.7 (756.5-827.2) | 353.8 (351.7-371.1) | 2.15x |
-| search | 5,000,000 binary searches of 1,000 integers | 974.0 (937.6-1154.1) | 207.4 (198.6-241.2) | 4.70x |
-| pipeline | 200,000 passes that filter, add to, and sum 1,000 integers | 745.8 (732.4-1015.5) | 164.0 (161.7-194.0) | 4.55x |
-| counting | 1,000,000 dictionary updates across 1,000 keys | 682.2 (648.0-768.4) | 32.1 (31.3-34.2) | 21.25x |
+| startup | Print one word | 20.7 (19.7-25.0) | 20.3 (19.2-28.8) | 1.02x |
+| arithmetic | Longest Collatz chain from 1 to 1,000,000 | 255.7 (251.7-315.2) | 318.3 (307.8-333.5) | 0.80x |
+| calls | Recursive Fibonacci of 40 | 781.4 (761.5-1599.4) | 369.2 (357.7-857.6) | 2.12x |
+| search | 5,000,000 binary searches of 1,000 integers | 276.0 (267.6-285.4) | 202.3 (199.3-228.8) | 1.36x |
+| pipeline | 200,000 passes that filter, add to, and sum 1,000 integers | 785.4 (685.0-1090.0) | 178.5 (161.5-239.3) | 4.40x |
+| counting | 1,000,000 dictionary updates across 1,000 keys | 382.3 (378.9-393.4) | 33.4 (32.1-38.0) | 11.45x |
 
-Every time includes starting the process, about 21 ms here. That hides part of
-the gap when the Rust program is short. Without startup, counting is roughly 50
-to 60 times slower. An earlier run on the same machine gave ratios within about
-6% of these.
+Every time includes starting the process, about 20 ms here. That hides part of
+the gap when the Rust program is short. Without startup, counting is closer to 28
+times slower. An earlier run on the same machine gave ratios within about 5% of
+these.
+
+## Effect of removing copies
+
+The first baseline, at commit `2f9f6a5`, copied a list or dictionary for every
+function call, dictionary update, and loop. The compiler now avoids those copies
+where a program cannot tell the difference. The
+[compiler architecture](../architecture/compiler.md#boundaries) has the rules.
+
+| Workload | Langible before | Langible after | Ratio before | Ratio after |
+| --- | --- | --- | --- | --- |
+| search | 974.0 | 276.0 | 4.70x | 1.36x |
+| counting | 682.2 | 382.3 | 21.25x | 11.45x |
+| pipeline | 745.8 | 785.4 | 4.55x | 4.40x |
+
+Search and counting improved well beyond the variation between runs. The pipeline
+did not change measurably. It avoids one copy per loop, but building a new list at
+each stage costs more.
 
 ## Where the time goes
 
-Each cause was tested by editing the generated Rust to remove one cost and timing
-it again. These were one-off experiments and are not part of the benchmark. Their
-times come from a separate session, so compare them only with each other.
+These costs remain. Each was tested on the first baseline by editing the generated
+Rust to remove it and timing it again. Those were one-off experiments and are not
+part of the benchmark. Their times come from a separate session, so compare them
+only with each other.
 
-- **Search copies the whole list on every call.** Borrowing the list instead cut
-  the time from 1,038 ms to 289 ms. Rust took 200 ms.
-- **Counting copies the whole dictionary on every update and scans it for each
-  key.** Updating in place cut the time from 701 ms to 411 ms. Most of what
-  remains is the scan. The Rust version uses a hash map and took 36 ms.
+- **Counting scans the dictionary for each key.** With the copies removed, it took
+  411 ms, and most of that is the scan. The Rust version uses a hash map and took
+  36 ms.
 - **The pipeline builds a new list at each stage.** Reserving space for those
   lists up front, along with removing copies, cut the time from 733 ms to 567 ms.
-  Removing the copies alone did not help. Rust took 262 ms in a single pass.
+  Rust took 262 ms in a single pass.
 - **Calls check the recursion limit and return a possible error.** Removing the
   limit check cut the time from 777 ms to 681 ms. Rust took 387 ms.
 - **Arithmetic pays for overflow checks in both languages.** Rust dropped from
@@ -60,12 +76,15 @@ column leaves out parsing and checking the `.ngbl` source, which was not timed.
 
 | Workload | Langible | Rust | Ratio |
 | --- | --- | --- | --- |
-| startup | 320.9 (298.5-429.1) | 229.9 (218.7-313.5) | 1.40x |
-| arithmetic | 328.9 (327.5-332.3) | 218.1 (216.8-229.0) | 1.51x |
-| calls | 401.3 (331.4-578.6) | 234.4 (220.8-277.4) | 1.71x |
-| search | 859.1 (850.1-904.7) | 240.1 (236.4-414.7) | 3.58x |
-| pipeline | 898.9 (881.8-940.4) | 244.4 (232.8-494.1) | 3.68x |
-| counting | 432.4 (411.8-560.7) | 397.8 (322.8-485.6) | 1.09x |
+| startup | 321.7 (303.8-408.8) | 228.5 (215.6-289.9) | 1.41x |
+| arithmetic | 400.1 (350.8-419.8) | 280.8 (232.4-302.9) | 1.42x |
+| calls | 342.6 (333.6-371.1) | 228.6 (220.3-331.0) | 1.50x |
+| search | 1533.4 (1148.4-2172.7) | 400.9 (326.5-501.6) | 3.82x |
+| pipeline | 930.6 (851.9-1013.4) | 263.0 (239.6-459.6) | 3.54x |
+| counting | 373.5 (364.2-418.3) | 324.5 (323.7-330.4) | 1.15x |
+
+Compilation times vary more between runs than runtimes do. Search took 861 ms in
+the run before this one.
 
 Search and pipeline, the slowest to compile, each contain a list of 1,000 numbers.
 

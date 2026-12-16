@@ -45,8 +45,9 @@ without Rust or the C++ Build Tools is still untested.
 ## 3. Measure performance and assess platform support
 
 The [performance baseline](development/performance.md) compares six Langible
-programs with equivalent Rust on Windows x64. Arithmetic keeps up with Rust, while
-list and dictionary work is several times slower. Evaluate an additional platform
+programs with equivalent Rust on Windows x64. Arithmetic keeps up with Rust and
+list searches come close, while pipelines and dictionary updates are several times
+slower. Evaluate an additional platform
 with the native build and execution tests, then run the same baseline there before
 listing it as supported.
 
@@ -92,11 +93,11 @@ collection pipelines or async execution.
 
 ## 8. Optimize measured workloads
 
-The [baseline](development/performance.md#where-the-time-goes) points to three
-changes that keep current behavior: borrow lists passed to functions that only
-read them, update a dictionary in place when its old value is being replaced, and
-find dictionary keys without scanning every entry. These do not depend on the
-ownership milestone and could be done earlier. Evaluate pipeline fusion against the
+The [baseline](development/performance.md#where-the-time-goes) led to the
+first optimization, which avoids copying lists and dictionaries where a program
+cannot tell the difference. Two further changes also keep current behavior: find
+dictionary keys without scanning every entry, and reserve space for pipeline stages
+up front. Neither depends on the ownership milestone. Evaluate pipeline fusion against the
 [eager pipeline contract](specs/numbers-and-collections.md#pipeline-contract).
 Any fusion must preserve output order, duplicates, and which checked error is
 reported when multiple stages can fail. Keep semantic regression cases alongside

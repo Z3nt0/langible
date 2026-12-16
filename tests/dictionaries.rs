@@ -267,3 +267,112 @@ show dictionary"#,
         "",
     );
 }
+
+#[test]
+fn updates_evaluate_keys_and_values_against_the_dictionary_before_the_change() {
+    run(
+        r#"var links = dictionary 1 to 2, 2 to 5 end
+let before = links
+set links to links adding lookup 2 in links otherwise 0 as lookup 1 in links otherwise 0
+show links
+set links to links changing 1 to 10 adding 7 as lookup 1 in links otherwise 0
+show links
+set links to links removing lookup 7 in links otherwise 0
+show links
+show before
+"#,
+        "{1 to 2, 2 to 5, 5 to 2}\n{1 to 10, 2 to 5, 5 to 2, 7 to 2}\n{1 to 10, 5 to 2, 7 to 2}\n{1 to 2, 2 to 5}\n",
+        "",
+    );
+    run(
+        "var links = dictionary 1 to 2 end\nset links to links changing 9 to quotient(1, 0)\n",
+        "",
+        "runtime error at 2:34: division by zero\n",
+    );
+}
+
+#[test]
+fn loops_keep_their_snapshot_when_a_nested_block_updates_the_source() {
+    run(
+        r#"var scores = dictionary "Ana" to 1, "Ben" to 2 end
+for each name, score in scores
+    for each other, points in scores
+        if score == points
+            set scores to scores changing name to score * 10
+        end if
+    end for
+    show lookup name in scores otherwise 0
+end for
+show scores
+var values = [1, 2]
+for each value in values
+    while length of values > 1
+        set values to [value]
+    end while
+    show values
+end for
+"#,
+        "10\n20\n{\"Ana\" to 10, \"Ben\" to 20}\n[1]\n[1]\n",
+        "",
+    );
+}
+
+#[test]
+fn functions_leave_the_callers_collections_unchanged() {
+    run(
+        r#"function doubled(scores: Dictionary of Text to Integer) returns Dictionary of Text to Integer
+    var result = scores
+    for each name, score in scores
+        set result to result changing name to score * 2
+    end for
+    return result
+end function
+function unchanged(scores: Dictionary of Text to Integer) returns Dictionary of Text to Integer
+    return scores
+end function
+function first_group(groups: Dictionary of Text to List of Integer) returns List of Integer
+    for each name, members in groups
+        return members
+    end for
+    return []
+end function
+function own_list(values: List of Integer) returns List of Integer
+    let kept = from value in values
+        keep where value > 1
+    end from
+    for each value in kept
+        if value == 3
+            return kept
+        end if
+    end for
+    return values
+end function
+function count_down(values: List of Integer, rounds: Integer) returns Integer
+    if rounds == 0
+        return length of values
+    end if
+    return count_down(values, rounds - 1) + length of values
+end function
+function joined(left: List of Integer, right: List of Integer) returns Integer
+    return length of left + length of right
+end function
+var scores = dictionary "Ana" to 1, "Ben" to 2 end
+show doubled(scores)
+show scores
+set scores to doubled(scores)
+show scores
+set scores to unchanged(scores) adding "Cai" as 3
+show scores
+show first_group(dictionary "a" to [4, 5] end)
+let values = [1, 2, 3]
+show own_list(values)
+show own_list([1, 2])
+show values
+show count_down(values, 3)
+show joined(values, values)
+show joined(own_list(values), [])
+"#,
+        "{\"Ana\" to 2, \"Ben\" to 4}\n{\"Ana\" to 1, \"Ben\" to 2}\n{\"Ana\" to 2, \"Ben\" to 4}\n{\"Ana\" to 2, \"Ben\" to 4, \"Cai\" to 3}\n[4, 5]\n[2, 3]\n[1, 2]\n[1, 2, 3]\n12\n6\n2\n",
+        "",
+    );
+}

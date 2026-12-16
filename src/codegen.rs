@@ -176,8 +176,8 @@ fn expression(value: &TypedExpression) -> String {
         Value::Integer(number) => format!("{number}_i64"),
         Value::Boolean(value) => format!("{value}"),
         Value::Binding(BindingId(id)) => {
-            if matches!(value.kind, Type::IntegerList | Type::Dictionary(..)) {
-                format!("_binding_{id}.clone()")
+            if is_collection(value.kind) {
+                format!("_binding_{id}.to_vec()")
             } else {
                 format!("_binding_{id}")
             }
@@ -236,15 +236,11 @@ fn expression(value: &TypedExpression) -> String {
             key,
             operation,
         } => {
-            let operation = match operation {
-                Update::Add(entry) => format!("Add({})", expression(entry)),
-                Update::Change(entry) => format!("Change({})", expression(entry)),
-                Update::Remove => "Remove".into(),
-            };
             format!(
-                "{{\nlet mut _entries = {};\n_ngbl_update(&mut _entries, {}, _NgblUpdate::{operation}, {line}, {column})?;\n_entries\n}}",
+                "{{\nlet mut _entries = {};\n_ngbl_update(&mut _entries, {}, {}, {line}, {column})?;\n_entries\n}}",
                 expression(source),
-                expression(key)
+                expression(key),
+                update_operation(operation)
             )
         }
         Value::Negate(inner) => format!(
@@ -256,7 +252,16 @@ fn expression(value: &TypedExpression) -> String {
             function: FunctionId(function),
             arguments,
         } => {
-            let mut arguments: Vec<_> = arguments.iter().map(expression).collect();
+            let mut arguments: Vec<_> = arguments
+                .iter()
+                .map(|argument| {
+                    if is_collection(argument.kind) {
+                        reference(argument)
+                    } else {
+                        expression(argument)
+                    }
+                })
+                .collect();
             arguments.push(format!("_ngbl_enter(_depth, {line}, {column})?"));
             format!("_function_{function}({})?", arguments.join(", "))
         }
@@ -298,6 +303,18 @@ fn expression(value: &TypedExpression) -> String {
             source,
             stages,
         } => collection(*item, source, stages),
+    }
+}
+
+fn is_collection(kind: Type) -> bool {
+    matches!(kind, Type::IntegerList | Type::Dictionary(..))
+}
+
+fn update_operation(operation: &Update<TypedExpression>) -> String {
+    match operation {
+        Update::Add(entry) => format!("_NgblUpdate::Add({})", expression(entry)),
+        Update::Change(entry) => format!("_NgblUpdate::Change({})", expression(entry)),
+        Update::Remove => String::from("_NgblUpdate::Remove"),
     }
 }
 
@@ -369,14 +386,61 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
     }
 }
 
-fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<BindingId>) {
+struct Bindings {
+    updated: HashSet<BindingId>,
+    parameters: HashSet<BindingId>,
+}
+
+fn update_in_place(target: BindingId, value: &TypedExpression) -> Option<String> {
+    let Value::Update {
+        source,
+        key,
+        operation,
+    } = &value.value
+    else {
+        return None;
+    };
+    if !matches!(source.value, Value::Binding(id) if id == target) {
+        return None;
+    }
+    let BindingId(id) = target;
+    Some(format!(
+        "{{\nlet _key = {};\nlet _operation = {};\n_ngbl_update(&mut _binding_{id}, _key, _operation, {}, {})?;\n}}\n",
+        expression(key),
+        update_operation(operation),
+        value.position.line,
+        value.position.column
+    ))
+}
+
+fn loop_source(source: &TypedExpression, body: &[ValidatedStatement]) -> String {
+    if let Value::Binding(id) = source.value {
+        let mut updated = HashSet::new();
+        collect_updates(body, &mut updated);
+        if !updated.contains(&id) {
+            return format!("_binding_{}.iter().cloned()", id.0);
+        }
+    }
+    expression(source)
+}
+
+fn returned(value: &TypedExpression, bindings: &Bindings) -> String {
+    match value.value {
+        Value::Binding(id) if is_collection(value.kind) && !bindings.parameters.contains(&id) => {
+            format!("_binding_{}", id.0)
+        }
+        _ => expression(value),
+    }
+}
+
+fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Bindings) {
     for statement in body {
         match statement {
             ValidatedStatement::Declare {
                 id: BindingId(id),
                 value,
             } => {
-                let mutable = if updated.contains(&BindingId(*id)) {
+                let mutable = if bindings.updated.contains(&BindingId(*id)) {
                     "mut "
                 } else {
                     ""
@@ -387,11 +451,10 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<
                     expression(value)
                 ));
             }
-            ValidatedStatement::Set {
-                id: BindingId(id),
-                value,
-            } => {
-                rust.push_str(&format!("_binding_{id} = {};\n", expression(value)));
+            ValidatedStatement::Set { id, value } => {
+                let assignment = update_in_place(*id, value)
+                    .unwrap_or_else(|| format!("_binding_{} = {};\n", id.0, expression(value)));
+                rust.push_str(&assignment);
             }
             ValidatedStatement::Show(value) => {
                 let operation = match value.kind {
@@ -417,17 +480,17 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<
                 for (index, branch) in branches.iter().enumerate() {
                     let keyword = if index == 0 { "if" } else { "} else if" };
                     rust.push_str(&format!("{keyword} {} {{\n", expression(&branch.condition)));
-                    statements(rust, &branch.body, updated);
+                    statements(rust, &branch.body, bindings);
                 }
                 if let Some(body) = else_body {
                     rust.push_str("} else {\n");
-                    statements(rust, body, updated);
+                    statements(rust, body, bindings);
                 }
                 rust.push_str("}\n");
             }
             ValidatedStatement::While { condition, body } => {
                 rust.push_str(&format!("while {} {{\n", expression(condition)));
-                statements(rust, body, updated);
+                statements(rust, body, bindings);
                 rust.push_str("}\n");
             }
             ValidatedStatement::ForEach {
@@ -442,24 +505,27 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], updated: &HashSet<
                 };
                 rust.push_str(&format!(
                     "{{\nlet _source = {};\nfor {pattern} in _source {{\n",
-                    expression(source)
+                    loop_source(source, body)
                 ));
-                statements(rust, body, updated);
+                statements(rust, body, bindings);
                 rust.push_str("}\n}\n");
             }
             ValidatedStatement::Return(value) => {
-                rust.push_str(&format!("return Ok({});\n", expression(value)));
+                rust.push_str(&format!("return Ok({});\n", returned(value, bindings)));
             }
         }
     }
 }
 
-fn function(rust: &mut String, function: &ValidatedFunction, updated: &HashSet<BindingId>) {
+fn function(rust: &mut String, function: &ValidatedFunction, bindings: &Bindings) {
     let FunctionId(id) = function.id;
     let mut parameters: Vec<_> = function
         .parameters
         .iter()
-        .map(|(BindingId(binding), kind)| format!("_binding_{binding}: {}", kind.rust_type()))
+        .map(|(BindingId(binding), kind)| {
+            let borrow = if is_collection(*kind) { "&" } else { "" };
+            format!("_binding_{binding}: {borrow}{}", kind.rust_type())
+        })
         .collect();
     parameters.push(String::from("_depth: usize"));
     rust.push_str(&format!(
@@ -467,22 +533,28 @@ fn function(rust: &mut String, function: &ValidatedFunction, updated: &HashSet<B
         parameters.join(", "),
         function.result.rust_type()
     ));
-    statements(rust, &function.body, updated);
+    statements(rust, &function.body, bindings);
     rust.push_str("}\n");
 }
 
 pub(crate) fn generate(program: &ValidatedProgram) -> String {
-    let mut updated = HashSet::new();
-    collect_updates(&program.statements, &mut updated);
+    let mut bindings = Bindings {
+        updated: HashSet::new(),
+        parameters: HashSet::new(),
+    };
+    collect_updates(&program.statements, &mut bindings.updated);
     for function in &program.functions {
-        collect_updates(&function.body, &mut updated);
+        collect_updates(&function.body, &mut bindings.updated);
+        bindings
+            .parameters
+            .extend(function.parameters.iter().map(|(id, _)| *id));
     }
     let mut rust = String::from(PRELUDE);
     for validated in &program.functions {
-        function(&mut rust, validated, &updated);
+        function(&mut rust, validated, &bindings);
     }
     rust.push_str(PROGRAM_START);
-    statements(&mut rust, &program.statements, &updated);
+    statements(&mut rust, &program.statements, &bindings);
     rust.push_str(ENTRY_POINT);
     rust
 }

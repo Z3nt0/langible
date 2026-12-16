@@ -48,10 +48,25 @@ pairs. Appending, replacing in place, and [order-preserving removal](https://doc
 keep iteration and display deterministic without a separate index. Searches
 are linear, and checking each insertion can make literal construction quadratic.
 Lookups and membership borrow named dictionaries. A lookup copies the selected
-value and evaluates its fallback only on a miss. Updates operate on an owned
-snapshot, as do loop sources and function arguments. The validator checks
+value and evaluates its fallback only on a miss. The validator checks
 duplicate literal keys. Generated code checks computed collisions and invalid
 updates at the source position, with escaped text keys in errors.
+
+Lists and dictionaries are values in the source language. Generated code skips a
+copy only where a program cannot observe the difference:
+
+- Function parameters borrow the caller's list or dictionary. Parameters cannot be
+  updated, so the caller's value cannot change during the call.
+- `set d to d adding ...`, `changing`, or `removing` changes the stored dictionary
+  directly. The key and value are evaluated first because both can read the old
+  dictionary. An update from another binding, or a chain of updates, copies once.
+- `for each` borrows a named source unless the loop body, including nested blocks,
+  updates that binding. In that case the loop keeps its own snapshot.
+- Returning a local list or dictionary moves it out of the function. Returning a
+  parameter copies it.
+
+Other uses that need an owned value, such as `let copy = scores` or the source of a
+pipeline, still copy.
 
 Arithmetic lowers to checked integer methods, with explicit zero checks for division
 and remainder. Failure helpers return source-positioned errors through generated
@@ -99,8 +114,7 @@ stack.
 
 Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)
-measures the cost of copying lists and dictionaries, scanning dictionaries, and
-eager stages.
+measures the cost of scanning dictionaries, eager stages, and call checks.
 
 ## Files and processes
 
