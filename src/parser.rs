@@ -9,6 +9,7 @@ use crate::{Diagnostic, Position};
 
 const NOT_OPERAND_PRECEDENCE: u8 = 3;
 const NEGATE_OPERAND_PRECEDENCE: u8 = 7;
+const SENTENCE_ITEM: &str = "$item";
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum BlockKind {
@@ -149,6 +150,10 @@ impl Parser {
         }
         self.take()?;
         Ok(())
+    }
+
+    fn finish_sentence(&mut self) -> Result<(), Diagnostic> {
+        self.require_symbol(Symbol::Period, "expected '.' after the sentence")
     }
 
     fn name(&mut self) -> Result<Name, Diagnostic> {
@@ -748,6 +753,117 @@ impl Parser {
         )
     }
 
+    fn sentence_stage(
+        &mut self,
+        source_name: &str,
+        item_name: &str,
+        depth: usize,
+    ) -> Result<Stage, Diagnostic> {
+        let position = self.position();
+        let (operator, right, stage): (_, _, fn(Expression) -> Stage) = match self.front_word() {
+            Some("Keep") => {
+                self.take()?;
+                self.require_word(
+                    source_name,
+                    &format!("expected '{source_name}' after 'Keep'"),
+                )?;
+                self.require_word("of", "expected 'of at least' after the list name")?;
+                self.require_word("at", "expected 'at least' after 'of'")?;
+                self.require_word("least", "expected 'least' after 'at'")?;
+                let threshold = self.expression(0, depth + 1)?;
+                (BinaryOperator::GreaterEqual, threshold, Stage::Keep)
+            }
+            Some("Add") => {
+                self.take()?;
+                let amount = self.expression(0, depth + 1)?;
+                self.require_word("to", "expected 'to each' after the amount")?;
+                self.require_word("each", "expected 'each' after 'to'")?;
+                self.require_word(item_name, &format!("expected '{item_name}' after 'each'"))?;
+                (BinaryOperator::Add, amount, Stage::Transform)
+            }
+            _ => {
+                return Err(Diagnostic::syntax(
+                    position,
+                    "expected a 'Keep' or 'Add' sentence in the 'From' block",
+                ));
+            }
+        };
+        self.finish_sentence()?;
+        self.finish_line("expected a newline after the sentence")?;
+        let left = Expression::new(
+            ExpressionKind::Name(Name {
+                text: SENTENCE_ITEM.into(),
+                position,
+            }),
+            position,
+        )?;
+        Ok(stage(Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(left),
+                operator,
+                right: Box::new(right),
+            },
+            position,
+        )?))
+    }
+
+    fn sentence_pipeline(
+        &mut self,
+        opening: Position,
+        depth: usize,
+    ) -> Result<Statement, Diagnostic> {
+        let source = self.name()?;
+        self.require_symbol(Symbol::Colon, "expected ':' after the source name")?;
+        self.finish_line("expected a newline after the source name")?;
+
+        let item_name = source
+            .text
+            .strip_suffix('s')
+            .filter(|singular| !singular.is_empty())
+            .ok_or_else(|| {
+                Diagnostic::syntax(
+                    source.position,
+                    "expected a source name ending in 's', such as 'scores'",
+                )
+            })?;
+        let mut stages = Vec::new();
+        self.skip_newlines()?;
+        loop {
+            stages.push(self.sentence_stage(&source.text, item_name, depth)?);
+            self.skip_newlines()?;
+            if self.at_word("Save") {
+                break;
+            }
+        }
+        self.take()?;
+        self.require_word("as", "expected 'as' after 'Save'")?;
+        let name = self.name()?;
+        self.finish_sentence()?;
+        self.finish_line("expected a newline after the sentence")?;
+        self.skip_newlines()?;
+        self.require_word("End", "expected 'End.' after 'Save as'")?;
+        self.finish_sentence()?;
+
+        let source_position = source.position;
+        let source = Expression::new(ExpressionKind::Name(source), source_position)?;
+        let value = Expression::new(
+            ExpressionKind::Collection {
+                item: Name {
+                    text: SENTENCE_ITEM.into(),
+                    position: opening,
+                },
+                source: Box::new(source),
+                stages,
+            },
+            opening,
+        )?;
+        Ok(Statement::Declare {
+            kind: BindingKind::Fixed,
+            name,
+            value,
+        })
+    }
+
     fn block(
         &mut self,
         kind: BlockKind,
@@ -908,19 +1024,23 @@ impl Parser {
             }
         };
         match word.as_str() {
-            "let" | "var" => {
-                let kind = if word == "let" {
-                    BindingKind::Fixed
-                } else {
+            "let" | "Let" | "var" => {
+                let kind = if word == "var" {
                     BindingKind::Variable
+                } else {
+                    BindingKind::Fixed
                 };
                 let name = self.name()?;
-                self.require_symbol(Symbol::Equals, "expected '=' after binding name")?;
-                Ok(Statement::Declare {
-                    kind,
-                    name,
-                    value: self.expression(0, depth)?,
-                })
+                if word == "Let" {
+                    self.require_word("be", "expected 'be' after the binding name")?;
+                } else {
+                    self.require_symbol(Symbol::Equals, "expected '=' after binding name")?;
+                }
+                let value = self.expression(0, depth)?;
+                if word == "Let" {
+                    self.finish_sentence()?;
+                }
+                Ok(Statement::Declare { kind, name, value })
             }
             "set" => {
                 let name = self.name()?;
@@ -930,11 +1050,18 @@ impl Parser {
                     value: self.expression(0, depth)?,
                 })
             }
-            "show" if self.in_function => Err(Diagnostic::syntax(
+            "show" | "Show" if self.in_function => Err(Diagnostic::syntax(
                 token.position,
                 "show is not allowed inside a function; return the value and show it at top level",
             )),
-            "show" => Ok(Statement::Show(self.expression(0, depth)?)),
+            "show" | "Show" => {
+                let value = self.expression(0, depth)?;
+                if word == "Show" {
+                    self.finish_sentence()?;
+                }
+                Ok(Statement::Show(value))
+            }
+            "From" => self.sentence_pipeline(token.position, depth),
             "return" if !self.in_function => Err(Diagnostic::syntax(
                 token.position,
                 "return is only allowed inside a function",
@@ -1016,7 +1143,8 @@ fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
         | Symbol::OpenBracket
         | Symbol::CloseBracket
         | Symbol::Comma
-        | Symbol::Colon => None,
+        | Symbol::Colon
+        | Symbol::Period => None,
     }
 }
 

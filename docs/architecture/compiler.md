@@ -62,6 +62,10 @@ sort, retaining written order, duplicates, and error timing. Each query item has
 unique binding ID scoped to its per-item expressions; after transformation it
 denotes the next stage's value. No optimizer reorders these operations. Source AST
 depth and parser recursion are bounded to reject excessive expression nesting.
+The parser lowers a [sentence pipeline](../specs/numbers-and-collections.md#sentence-syntax)
+to the same collection expression, bound by a fixed declaration. It checks that
+the names in the stages agree with the source's spelling. The lowered item name
+cannot be written in source, so the sentence introduces no visible item binding.
 
 Functions implement the [functions and control-flow contract](../specs/functions-and-control-flow.md).
 Signatures are collected before any body is validated, so calls may precede a

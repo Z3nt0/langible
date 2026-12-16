@@ -16,6 +16,10 @@ type-preserving updates, comparison results, eager integer-list stages, duplicat
 and snapshot preservation, contextual words, nested sources, item scopes, malformed
 syntax, nesting limits, and runtime failure positions. Runtime-error cases set
 `RUST_BACKTRACE=1` and require readable errors without Rust panic output.
+The suite runs the [sentence pipeline example](../../examples/sentence-pipeline.ngbl)
+verbatim and checks stage order, source preservation, name and punctuation
+errors, source types, and checked addition. The new tests first failed because
+the lexer rejected sentence-ending periods.
 
 `tests/dictionaries.rs` covers both literal forms, typed empty values, membership,
 lazy lookup, duplicate diagnostics, checked updates, snapshot iteration, function

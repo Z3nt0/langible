@@ -49,18 +49,22 @@ set message to greeting
 show message
 ```
 
-Collection pipelines also run today:
+The sentence form of a collection pipeline looks like this:
 
 ```text
-let adjusted = from score in [72, 91, 84]
-    keep where score >= 80
-    transform each score + 5
-end
-show adjusted
+Let scores be [72, 91, 84].
+
+From scores:
+    Keep scores of at least 80.
+    Add 5 to each score.
+    Save as adjusted.
+End.
+
+Show adjusted.
 ```
 
-This prints `[96, 89]`. The [numbers and collections contract](docs/specs/numbers-and-collections.md)
-defines checked arithmetic, types, stage ordering, and runtime errors.
+This prints `[96, 89]`. The [numbers and collections contract](docs/specs/numbers-and-collections.md#sentence-syntax)
+defines the sentence form and its naming rules.
 
 Typed functions and control flow run too:
 
@@ -118,6 +122,7 @@ cargo run --locked --offline -- check examples/hello.ngbl
 cargo run --locked --offline -- run examples/hello.ngbl
 cargo run --locked --offline -- run examples/numbers.ngbl
 cargo run --locked --offline -- run examples/collections.ngbl
+cargo run --locked --offline -- run examples/sentence-pipeline.ngbl
 cargo run --locked --offline -- run examples/functions.ngbl
 cargo run --locked --offline -- run examples/dictionaries.ngbl
 ```

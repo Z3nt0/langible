@@ -27,6 +27,7 @@ working platform linker.
 | `cargo run --locked --offline -- run examples/hello.ngbl` | Compile and run the example in temporary storage |
 | `cargo run --locked --offline -- run examples/numbers.ngbl` | Exercise integer updates, arithmetic, and comparisons |
 | `cargo run --locked --offline -- run examples/collections.ngbl` | Exercise filtering, transformation, sorting, and take |
+| `cargo run --locked --offline -- run examples/sentence-pipeline.ngbl` | Exercise the sentence syntax for declarations, filtering, addition, and display |
 | `cargo run --locked --offline -- run examples/dictionaries.ngbl` | Exercise ordered dictionaries, updates, fallback lookup, and iteration |
 | `cargo run --locked --offline -- run examples/functions.ngbl` | Exercise typed functions, Boolean operators, and control-flow blocks |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |

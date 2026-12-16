@@ -87,6 +87,64 @@ fn filters_transforms_preserves_duplicates_and_handles_no_matches() {
 }
 
 #[test]
+fn runs_the_sentence_pipeline_example_verbatim() {
+    assert_output(
+        include_str!("../examples/sentence-pipeline.ngbl"),
+        "[96, 89]\n",
+    );
+}
+
+#[test]
+fn sentence_stages_use_current_items_and_preserve_the_source() {
+    assert_output(
+        "Let results be [2, 3, 3].\nlet result = 99\nFrom results:\n    Add -1 to each result.\n    Keep results of at least 2.\n    Save as adjusted.\nEnd.\nShow adjusted.\nShow results.\nShow result.",
+        "[2, 2]\n[2, 3, 3]\n99\n",
+    );
+}
+
+#[test]
+fn sentence_pipelines_reject_name_mismatches_and_missing_punctuation() {
+    let example = include_str!("../examples/sentence-pipeline.ngbl");
+    for (from, to, error) in [
+        (
+            "Keep scores",
+            "Keep grades",
+            "expected 'scores' after 'Keep'",
+        ),
+        (
+            "each score.",
+            "each scores.",
+            "expected 'score' after 'each'",
+        ),
+        (
+            "From scores:",
+            "From scores",
+            "expected ':' after the source name",
+        ),
+        ("least 80.", "least 80", "expected '.' after the sentence"),
+        ("End.", "End", "expected '.' after the sentence"),
+        ("End.\n", "", "expected 'End.' after 'Save as'"),
+    ] {
+        assert_rejected(&example.replace(from, to), error);
+    }
+}
+
+#[test]
+fn sentence_pipelines_use_list_validation_and_checked_addition() {
+    let example = include_str!("../examples/sentence-pipeline.ngbl");
+    assert_rejected(
+        &example.replace("[72, 91, 84]", "80"),
+        "expected integer list, found integer",
+    );
+    let source = example.replace("[72, 91, 84]", "[9223372036854775807]");
+    let output = run(&source);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.trim_end(), "runtime error at 5:5: integer overflow");
+}
+
+#[test]
 fn applies_take_and_sort_in_written_order() {
     assert_output(
         "let first = from n in [3, 1, 2]\n take 2\n sort ascending\nend\nlet smallest = from n in [3, 1, 2]\n sort ascending\n take 2\nend\nshow first\nshow smallest\n",

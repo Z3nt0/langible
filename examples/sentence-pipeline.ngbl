@@ -1,0 +1,9 @@
+Let scores be [72, 91, 84].
+
+From scores:
+    Keep scores of at least 80.
+    Add 5 to each score.
+    Save as adjusted.
+End.
+
+Show adjusted.

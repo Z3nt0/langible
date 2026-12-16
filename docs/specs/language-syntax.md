@@ -115,6 +115,10 @@ remaining restrictions are defined in the extension contract.
 Key sorting, laziness, callbacks, first-match lookup, grouping, deduplication, and
 ranking still need their own contracts before becoming language features.
 
+The [sentence form](numbers-and-collections.md#sentence-syntax) expresses filtering
+and addition in a `From names:` block with `Keep`, `Add`, and `Save as`
+sentences, closed by `End.` See the [runnable example](../../examples/sentence-pipeline.ngbl).
+
 ## Dictionaries
 
 The [dictionary contract](dictionaries.md) defines insertion order, duplicate

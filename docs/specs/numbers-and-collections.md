@@ -86,6 +86,42 @@ an empty input. An optimizer may not change these outcomes.
 Expressions and nested blocks are limited to 128 expression levels so malformed
 or deeply nested input produces a diagnostic rather than exhausting the stack.
 
+## Sentence syntax
+
+```text
+Let scores be [72, 91, 84].
+
+From scores:
+    Keep scores of at least 80.
+    Add 5 to each score.
+    Save as adjusted.
+End.
+
+Show adjusted.
+```
+
+This prints `[96, 89]`. `Let name be expression.` declares an immutable
+binding. `Show expression.` follows the limits of `show`, including the rule
+that functions cannot print. The capitalized statement words and punctuation
+are required in these forms.
+
+- `From names:` reads an existing integer list. Its name must end in a
+  lowercase `s` with at least one character before it.
+- Write one or more `Keep names of at least threshold.` or
+  `Add amount to each name.` stages. The name after `Keep` must match the
+  source. The name after `each` is the source name with its final `s` removed.
+  These spellings identify the stage input and do not declare a binding.
+- Thresholds and amounts are integer expressions evaluated for each current
+  item. The filter includes values equal to the threshold, and addition is
+  checked. Each stage completes in written order and preserves the order and
+  duplicates of the occurrences it produces. The source list stays unchanged.
+- `Save as result.` followed by `End.` closes the pipeline and declares the
+  result in the enclosing scope, with the same binding rules as `let`.
+
+The existing lowercase statements and collection expressions are also
+supported. Other English sentence patterns and irregular plurals are outside
+this slice.
+
 ## Acceptance cases
 
 - Display and update integers; preserve text behavior and enforce binding types.

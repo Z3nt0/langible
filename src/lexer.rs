@@ -23,6 +23,7 @@ pub(crate) enum Symbol {
     CloseBracket,
     Comma,
     Colon,
+    Period,
 }
 
 pub(crate) enum TokenKind {
@@ -151,12 +152,13 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             ']' => TokenKind::Symbol(Symbol::CloseBracket),
             ',' => TokenKind::Symbol(Symbol::Comma),
             ':' => TokenKind::Symbol(Symbol::Colon),
-            '.' => {
+            '.' if lexer.characters.peek().is_some_and(char::is_ascii_digit) => {
                 return Err(Diagnostic::syntax(
                     position,
                     "fractional numbers are not supported in this milestone",
                 ));
             }
+            '.' => TokenKind::Symbol(Symbol::Period),
             '"' => TokenKind::Text(lexer.text(position)?),
             character if character.is_ascii_digit() => {
                 let mut digits = String::from(character);
