@@ -133,6 +133,11 @@ pub(crate) enum ExpressionKind {
     Boolean(bool),
     Name(Name),
     List(Vec<Expression>),
+    ListLength(Box<Expression>),
+    ListItem {
+        index: Box<Expression>,
+        source: Box<Expression>,
+    },
     EmptyDictionary(KeyType, ValueType),
     Dictionary(Vec<(Expression, Expression)>),
     Lookup {
@@ -214,7 +219,10 @@ impl Expression {
             | ExpressionKind::Call {
                 arguments: items, ..
             } => items.iter().map(|item| item.depth).max().unwrap_or(0) + 1,
-            ExpressionKind::Negate(value) | ExpressionKind::Not(value) => value.depth + 1,
+            ExpressionKind::ListLength(value)
+            | ExpressionKind::Negate(value)
+            | ExpressionKind::Not(value) => value.depth + 1,
+            ExpressionKind::ListItem { index, source } => index.depth.max(source.depth) + 1,
             ExpressionKind::Binary { left, right, .. } => left.depth.max(right.depth) + 1,
             ExpressionKind::Collection { source, stages, .. } => {
                 stages

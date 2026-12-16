@@ -26,6 +26,11 @@ pub(crate) enum Value {
     Boolean(bool),
     Binding(BindingId),
     List(Vec<TypedExpression>),
+    ListLength(Box<TypedExpression>),
+    ListItem {
+        index: Box<TypedExpression>,
+        source: Box<TypedExpression>,
+    },
     Dictionary(Vec<(TypedExpression, TypedExpression)>),
     Lookup {
         key: Box<TypedExpression>,
@@ -178,6 +183,8 @@ fn check_duplicate_keys(entries: &[(TypedExpression, TypedExpression)]) -> Resul
             | Value::Call { .. }
             | Value::Lookup { .. }
             | Value::List(_)
+            | Value::ListLength(_)
+            | Value::ListItem { .. }
             | Value::Boolean(_)
             | Value::Dictionary(_)
             | Value::Update { .. }
@@ -422,6 +429,15 @@ impl Validator {
                     values.push(value);
                 }
                 (Value::List(values), Type::IntegerList)
+            }
+            ExpressionKind::ListLength(source) => (
+                Value::ListLength(self.checked_operand(*source, Type::IntegerList)?),
+                Type::Integer,
+            ),
+            ExpressionKind::ListItem { index, source } => {
+                let index = self.checked_operand(*index, Type::Integer)?;
+                let source = self.checked_operand(*source, Type::IntegerList)?;
+                (Value::ListItem { index, source }, Type::Integer)
             }
             ExpressionKind::Negate(value) => {
                 let value = self.expression(*value)?;

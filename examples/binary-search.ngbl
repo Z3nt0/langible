@@ -1,0 +1,22 @@
+Function binary_search(values: List of Integer, target: Integer) returns Boolean:
+    Let first start at 1.
+    Let last start at length of values.
+
+    While first is at most last:
+        Let middle be first + quotient(last - first, 2).
+        Let candidate be item at position middle in values.
+
+        If candidate is equal to target:
+            Return true.
+        Else if candidate is less than target:
+            Set first to middle + 1.
+        Else:
+            Set last to middle - 1.
+        End.
+    End.
+
+    Return false.
+End.
+
+Let scores be [72, 80, 84, 84, 91].
+Show binary_search(scores, 84).

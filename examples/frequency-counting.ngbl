@@ -1,0 +1,15 @@
+function frequencies(values: List of Integer) returns Dictionary of Integer to Integer
+    var counts = empty Dictionary of Integer to Integer
+    for each value in values
+        if counts has key value
+            let count = lookup value in counts otherwise 0
+            set counts to counts changing value to count + 1
+        else
+            set counts to counts adding value as 1
+        end if
+    end for
+    return counts
+end function
+
+show frequencies([72, 91, 72, 84, 91, 72])
+show frequencies([])

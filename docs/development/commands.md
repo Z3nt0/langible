@@ -30,6 +30,9 @@ working platform linker.
 | `cargo run --locked --offline -- run examples/sentence-pipeline.ngbl` | Exercise the sentence syntax for declarations, filtering, addition, and display |
 | `cargo run --locked --offline -- run examples/dictionaries.ngbl` | Exercise ordered dictionaries, updates, fallback lookup, and iteration |
 | `cargo run --locked --offline -- run examples/functions.ngbl` | Exercise typed functions, Boolean operators, and control-flow blocks |
+| `cargo run --locked --offline -- run examples/linear-search.ngbl` | Find the first matching position, or zero if the target is absent |
+| `cargo run --locked --offline -- run examples/frequency-counting.ngbl` | Count repeated integers in first-seen order |
+| `cargo run --locked --offline -- run examples/binary-search.ngbl` | Find a target in a sorted integer list using sentence syntax and one-based indexed reads |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |
 

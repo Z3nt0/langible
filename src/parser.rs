@@ -8,6 +8,7 @@ use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
 
 const NOT_OPERAND_PRECEDENCE: u8 = 3;
+const COMPARISON_PRECEDENCE: u8 = 4;
 const NEGATE_OPERAND_PRECEDENCE: u8 = 7;
 const SENTENCE_ITEM: &str = "$item";
 
@@ -59,6 +60,12 @@ enum BlockEnd {
     ElseIf,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum BlockStyle {
+    Compact,
+    Sentence,
+}
+
 struct Parser {
     tokens: VecDeque<Token>,
     last_position: Position,
@@ -102,6 +109,12 @@ impl Parser {
 
     fn at_word(&self, expected: &str) -> bool {
         self.front_word() == Some(expected)
+    }
+
+    fn words_at(&self, offset: usize, expected: &[&str]) -> bool {
+        expected.iter().enumerate().all(|(index, expected)| {
+            matches!(self.tokens.get(offset + index).map(|token| &token.kind), Some(TokenKind::Word(word)) if word == expected)
+        })
     }
 
     fn at_newline(&self) -> bool {
@@ -154,6 +167,25 @@ impl Parser {
 
     fn finish_sentence(&mut self) -> Result<(), Diagnostic> {
         self.require_symbol(Symbol::Period, "expected '.' after the sentence")
+    }
+
+    fn finish_header(&mut self, style: BlockStyle, message: &str) -> Result<(), Diagnostic> {
+        if style == BlockStyle::Sentence {
+            self.require_symbol(Symbol::Colon, "expected ':' after the block header")?;
+        }
+        self.finish_line(message)
+    }
+
+    fn statement_value(
+        &mut self,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Expression, Diagnostic> {
+        let value = self.expression(0, depth)?;
+        if style == BlockStyle::Sentence {
+            self.finish_sentence()?;
+        }
+        Ok(value)
     }
 
     fn name(&mut self) -> Result<Name, Diagnostic> {
@@ -251,11 +283,11 @@ impl Parser {
         Ok(())
     }
 
-    fn unclosed(&self, kind: BlockKind, opening: Position) -> Diagnostic {
+    fn unclosed(&self, kind: BlockKind, opening: Position, closing: &str) -> Diagnostic {
         Diagnostic::syntax(
             self.position(),
             format!(
-                "expected 'end' to close '{}' opened at {}:{}",
+                "expected '{closing}' to close '{}' opened at {}:{}",
                 kind.label(),
                 opening.line,
                 opening.column
@@ -272,8 +304,27 @@ impl Parser {
             && matches!(self.tokens.get(2).map(|token| &token.kind), Some(TokenKind::Word(word)) if word == "in")
     }
 
-    fn binary_operator(&self) -> Option<(BinaryOperator, u8)> {
-        match self.tokens.front().map(|token| &token.kind) {
+    fn word_comparison(&self, offset: usize) -> Option<(BinaryOperator, usize)> {
+        if !self.words_at(offset, &["is"]) {
+            return None;
+        }
+        [
+            (["equal", "to"], BinaryOperator::Equal),
+            (["less", "than"], BinaryOperator::Less),
+            (["at", "most"], BinaryOperator::LessEqual),
+        ]
+        .into_iter()
+        .find_map(|(phrase, operator)| {
+            self.words_at(offset + 1, &phrase)
+                .then_some((operator, phrase.len() + 1))
+        })
+    }
+
+    fn binary_operator(&self) -> Option<(BinaryOperator, u8, usize)> {
+        if let Some((operator, words)) = self.word_comparison(0) {
+            return Some((operator, COMPARISON_PRECEDENCE, words));
+        }
+        let (operator, precedence) = match self.tokens.front().map(|token| &token.kind) {
             Some(TokenKind::Symbol(symbol)) => symbol_operator(*symbol),
             Some(TokenKind::Word(word)) => match word.as_str() {
                 "or" => Some((BinaryOperator::Or, 1)),
@@ -283,20 +334,26 @@ impl Parser {
             Some(TokenKind::Text(_) | TokenKind::Integer(_) | TokenKind::Newline)
             | Some(TokenKind::EndOfFile)
             | None => None,
-        }
+        }?;
+        Some((operator, precedence, 1))
     }
 
-    fn expression(&mut self, minimum: u8, nesting: usize) -> Result<Expression, Diagnostic> {
+    fn require_expression_depth(&self, nesting: usize) -> Result<(), Diagnostic> {
         if nesting >= MAX_NESTING_DEPTH {
             return Err(Diagnostic::syntax(
                 self.position(),
                 "expression nesting exceeds 128 levels",
             ));
         }
+        Ok(())
+    }
+
+    fn expression(&mut self, minimum: u8, nesting: usize) -> Result<Expression, Diagnostic> {
+        self.require_expression_depth(nesting)?;
         let mut left = self.primary(nesting)?;
         loop {
             self.reject_division_symbol()?;
-            if minimum <= 4 && self.at_word("has") && self.next_word("key") {
+            if minimum <= COMPARISON_PRECEDENCE && self.at_word("has") && self.next_word("key") {
                 left = self.membership(left, nesting)?;
                 continue;
             }
@@ -305,13 +362,16 @@ impl Parser {
                 left = self.dictionary_update(left, nesting)?;
                 continue;
             }
-            let Some((operator, precedence)) = self.binary_operator() else {
+            let Some((operator, precedence, tokens)) = self.binary_operator() else {
                 break;
             };
             if precedence < minimum {
                 break;
             }
-            let position = self.take()?.position;
+            let position = self.position();
+            for _ in 0..tokens {
+                self.take()?;
+            }
             let right = self.expression(precedence + 1, nesting + 1)?;
             if matches!(operator, BinaryOperator::Or) {
                 require_and_grouping(&left, &right, position)?;
@@ -383,6 +443,9 @@ impl Parser {
     }
 
     fn starts_key_form(&self, delimiter: &str, allow_block: bool) -> bool {
+        if self.word_comparison(1).is_some() {
+            return false;
+        }
         if self.next_word("adding") || self.next_word("changing") || self.next_word("removing") {
             match self.tokens.get(2).map(|t| &t.kind) {
                 Some(TokenKind::Word(word)) if word == delimiter => return true,
@@ -467,7 +530,7 @@ impl Parser {
                 return Expression::new(ExpressionKind::Dictionary(entries), opening);
             }
             if self.at_end() {
-                return Err(self.unclosed(BlockKind::Dictionary, opening));
+                return Err(self.unclosed(BlockKind::Dictionary, opening, "end"));
             }
             if !multiline {
                 self.require_symbol(
@@ -520,6 +583,15 @@ impl Parser {
     }
 
     fn primary(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        if self.words_at(0, &["length", "of"]) {
+            let position = self.take()?.position;
+            self.take()?;
+            let source = self.list_operand(nesting + 1)?;
+            return Expression::new(ExpressionKind::ListLength(Box::new(source)), position);
+        }
+        if self.words_at(0, &["item", "at", "position"]) {
+            return self.indexed_item(nesting);
+        }
         if self.at_word("dictionary") && self.starts_key_form("to", true) {
             return self.dictionary(nesting);
         }
@@ -535,6 +607,45 @@ impl Parser {
             return self.collection(nesting);
         }
         self.atom(nesting)
+    }
+
+    fn list_operand(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        self.require_expression_depth(nesting)?;
+        if self.at_symbol(Symbol::OpenBracket) || self.at_symbol(Symbol::OpenParen) {
+            return self.atom(nesting);
+        }
+        if self.front_word().is_none_or(is_reserved) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "expected a list name, list literal, or parenthesized list expression",
+            ));
+        }
+        if matches!(
+            self.tokens.get(1).map(|token| &token.kind),
+            Some(TokenKind::Symbol(Symbol::OpenParen))
+        ) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "parenthesize a call used as a list operand",
+            ));
+        }
+        self.atom(nesting)
+    }
+
+    fn indexed_item(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        let position = self.take()?.position;
+        self.take()?;
+        self.take()?;
+        let index = self.expression(0, nesting + 1)?;
+        self.require_word("in", "expected 'in' after the list position")?;
+        let source = self.list_operand(nesting + 1)?;
+        Expression::new(
+            ExpressionKind::ListItem {
+                index: Box::new(index),
+                source: Box::new(source),
+            },
+            position,
+        )
     }
 
     fn lookup(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
@@ -701,7 +812,7 @@ impl Parser {
                 break;
             }
             if self.at_end() {
-                return Err(self.unclosed(BlockKind::From, opening));
+                return Err(self.unclosed(BlockKind::From, opening, "end"));
             }
             let token = self.take()?;
             let stage = match token.kind {
@@ -870,6 +981,7 @@ impl Parser {
         opening: Position,
         depth: usize,
         allow_else: bool,
+        style: BlockStyle,
     ) -> Result<(Vec<Statement>, BlockEnd), Diagnostic> {
         if depth > MAX_NESTING_DEPTH {
             return Err(Diagnostic::syntax(
@@ -877,23 +989,39 @@ impl Parser {
                 "block nesting exceeds 128 levels",
             ));
         }
+        let (end_word, closing, else_word) = match style {
+            BlockStyle::Compact => ("end", "end", "else"),
+            BlockStyle::Sentence => ("End", "End.", "Else"),
+        };
         let mut statements = Vec::new();
         loop {
             self.skip_newlines()?;
             if self.at_end() {
-                return Err(self.unclosed(kind, opening));
+                return Err(self.unclosed(kind, opening, closing));
             }
-            if self.at_word("end") {
-                self.close(kind, opening)?;
+            if let Some(word @ ("end" | "End")) = self.front_word() {
+                if word != end_word {
+                    return Err(Diagnostic::syntax(
+                        self.position(),
+                        format!("unexpected '{word}'; expected '{closing}' for this block"),
+                    ));
+                }
+                match style {
+                    BlockStyle::Compact => self.close(kind, opening)?,
+                    BlockStyle::Sentence => {
+                        self.take()?;
+                        self.finish_sentence()?;
+                    }
+                }
                 return Ok((statements, BlockEnd::End));
             }
-            if allow_else && self.at_word("else") {
+            if allow_else && self.at_word(else_word) {
                 self.take()?;
                 if self.at_word("if") {
                     self.take()?;
                     return Ok((statements, BlockEnd::ElseIf));
                 }
-                self.finish_line("expected a newline after 'else'")?;
+                self.finish_header(style, "expected a newline after 'else'")?;
                 return Ok((statements, BlockEnd::Else));
             }
             statements.push(self.statement(depth)?);
@@ -901,7 +1029,12 @@ impl Parser {
         }
     }
 
-    fn function(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
+    fn function(
+        &mut self,
+        opening: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
         if depth > 0 {
             return Err(Diagnostic::syntax(
                 opening,
@@ -934,9 +1067,9 @@ impl Parser {
             "expected 'returns' and a result type after the parameters",
         )?;
         let result = self.type_name()?;
-        self.finish_line("expected a newline after the function result type")?;
+        self.finish_header(style, "expected a newline after the function result type")?;
         self.in_function = true;
-        let body = self.block(BlockKind::Function, opening, depth + 1, false);
+        let body = self.block(BlockKind::Function, opening, depth + 1, false, style);
         self.in_function = false;
         let (body, _) = body?;
         Ok(Statement::Function(Function {
@@ -947,12 +1080,17 @@ impl Parser {
         }))
     }
 
-    fn if_statement(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
+    fn if_statement(
+        &mut self,
+        opening: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
         let mut branches = Vec::new();
         let mut condition = self.expression(0, depth)?;
-        self.finish_line("expected a newline after the 'if' condition")?;
+        self.finish_header(style, "expected a newline after the 'if' condition")?;
         loop {
-            let (body, ending) = self.block(BlockKind::If, opening, depth + 1, true)?;
+            let (body, ending) = self.block(BlockKind::If, opening, depth + 1, true, style)?;
             branches.push(Branch { condition, body });
             match ending {
                 BlockEnd::End => {
@@ -962,7 +1100,8 @@ impl Parser {
                     });
                 }
                 BlockEnd::Else => {
-                    let (else_body, _) = self.block(BlockKind::If, opening, depth + 1, false)?;
+                    let (else_body, _) =
+                        self.block(BlockKind::If, opening, depth + 1, false, style)?;
                     return Ok(Statement::If {
                         branches,
                         else_body: Some(else_body),
@@ -970,7 +1109,7 @@ impl Parser {
                 }
                 BlockEnd::ElseIf => {
                     condition = self.expression(0, depth)?;
-                    self.finish_line("expected a newline after the 'else if' condition")?;
+                    self.finish_header(style, "expected a newline after the 'else if' condition")?;
                 }
             }
         }
@@ -980,10 +1119,11 @@ impl Parser {
         &mut self,
         opening: Position,
         depth: usize,
+        style: BlockStyle,
     ) -> Result<Statement, Diagnostic> {
         let condition = self.expression(0, depth)?;
-        self.finish_line("expected a newline after the 'while' condition")?;
-        let (body, _) = self.block(BlockKind::While, opening, depth + 1, false)?;
+        self.finish_header(style, "expected a newline after the 'while' condition")?;
+        let (body, _) = self.block(BlockKind::While, opening, depth + 1, false, style)?;
         Ok(Statement::While { condition, body })
     }
 
@@ -999,7 +1139,13 @@ impl Parser {
         self.require_word("in", "expected 'in' after the loop item name")?;
         let source = self.expression(0, depth)?;
         self.finish_line("expected a newline after the loop source")?;
-        let (body, _) = self.block(BlockKind::For, opening, depth + 1, false)?;
+        let (body, _) = self.block(
+            BlockKind::For,
+            opening,
+            depth + 1,
+            false,
+            BlockStyle::Compact,
+        )?;
         Ok(Statement::ForEach {
             item,
             value,
@@ -1023,61 +1169,69 @@ impl Parser {
                 ));
             }
         };
+        let style = if word.starts_with(|character: char| character.is_ascii_uppercase()) {
+            BlockStyle::Sentence
+        } else {
+            BlockStyle::Compact
+        };
         match word.as_str() {
             "let" | "Let" | "var" => {
-                let kind = if word == "var" {
-                    BindingKind::Variable
-                } else {
-                    BindingKind::Fixed
-                };
                 let name = self.name()?;
-                if word == "Let" {
-                    self.require_word("be", "expected 'be' after the binding name")?;
+                let kind = if style == BlockStyle::Sentence {
+                    if self.at_word("start") {
+                        self.take()?;
+                        self.require_word("at", "expected 'at' after 'start'")?;
+                        BindingKind::Variable
+                    } else {
+                        self.require_word(
+                            "be",
+                            "expected 'be' or 'start at' after the binding name",
+                        )?;
+                        BindingKind::Fixed
+                    }
                 } else {
                     self.require_symbol(Symbol::Equals, "expected '=' after binding name")?;
-                }
-                let value = self.expression(0, depth)?;
-                if word == "Let" {
-                    self.finish_sentence()?;
-                }
+                    if word == "var" {
+                        BindingKind::Variable
+                    } else {
+                        BindingKind::Fixed
+                    }
+                };
+                let value = self.statement_value(depth, style)?;
                 Ok(Statement::Declare { kind, name, value })
             }
-            "set" => {
+            "set" | "Set" => {
                 let name = self.name()?;
                 self.require_word("to", "expected 'to' after update target")?;
-                Ok(Statement::Set {
-                    name,
-                    value: self.expression(0, depth)?,
-                })
+                let value = self.statement_value(depth, style)?;
+                Ok(Statement::Set { name, value })
             }
             "show" | "Show" if self.in_function => Err(Diagnostic::syntax(
                 token.position,
                 "show is not allowed inside a function; return the value and show it at top level",
             )),
-            "show" | "Show" => {
-                let value = self.expression(0, depth)?;
-                if word == "Show" {
-                    self.finish_sentence()?;
-                }
-                Ok(Statement::Show(value))
-            }
+            "show" | "Show" => Ok(Statement::Show(self.statement_value(depth, style)?)),
             "From" => self.sentence_pipeline(token.position, depth),
-            "return" if !self.in_function => Err(Diagnostic::syntax(
+            "return" | "Return" if !self.in_function => Err(Diagnostic::syntax(
                 token.position,
                 "return is only allowed inside a function",
             )),
-            "return" => Ok(Statement::Return(self.expression(0, depth)?)),
-            "if" => self.if_statement(token.position, depth),
-            "while" => self.while_statement(token.position, depth),
+            "return" | "Return" => Ok(Statement::Return(self.statement_value(depth, style)?)),
+            "if" | "If" => self.if_statement(token.position, depth, style),
+            "while" | "While" => self.while_statement(token.position, depth, style),
             "for" => self.for_statement(token.position, depth),
-            "function" => self.function(token.position, depth),
-            "end" => Err(Diagnostic::syntax(
+            "function" | "Function" => self.function(token.position, depth, style),
+            "end" | "End" => Err(Diagnostic::syntax(
                 token.position,
-                "unexpected 'end'; no block is open",
+                format!("unexpected '{word}'; no block is open"),
             )),
             "else" => Err(Diagnostic::syntax(
                 token.position,
                 "unexpected 'else'; it must follow an 'if' block that has no 'else' yet",
+            )),
+            "Else" => Err(Diagnostic::syntax(
+                token.position,
+                "unexpected 'Else'; it must follow an 'If' block that has no 'Else' yet",
             )),
             _ => Err(Diagnostic::syntax(
                 token.position,
@@ -1126,12 +1280,12 @@ fn require_and_grouping(
 
 fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
     match symbol {
-        Symbol::EqualEqual => Some((BinaryOperator::Equal, 4)),
-        Symbol::NotEqual => Some((BinaryOperator::NotEqual, 4)),
-        Symbol::Less => Some((BinaryOperator::Less, 4)),
-        Symbol::LessEqual => Some((BinaryOperator::LessEqual, 4)),
-        Symbol::Greater => Some((BinaryOperator::Greater, 4)),
-        Symbol::GreaterEqual => Some((BinaryOperator::GreaterEqual, 4)),
+        Symbol::EqualEqual => Some((BinaryOperator::Equal, COMPARISON_PRECEDENCE)),
+        Symbol::NotEqual => Some((BinaryOperator::NotEqual, COMPARISON_PRECEDENCE)),
+        Symbol::Less => Some((BinaryOperator::Less, COMPARISON_PRECEDENCE)),
+        Symbol::LessEqual => Some((BinaryOperator::LessEqual, COMPARISON_PRECEDENCE)),
+        Symbol::Greater => Some((BinaryOperator::Greater, COMPARISON_PRECEDENCE)),
+        Symbol::GreaterEqual => Some((BinaryOperator::GreaterEqual, COMPARISON_PRECEDENCE)),
         Symbol::Plus => Some((BinaryOperator::Add, 5)),
         Symbol::Minus => Some((BinaryOperator::Subtract, 5)),
         Symbol::Star => Some((BinaryOperator::Multiply, 6)),

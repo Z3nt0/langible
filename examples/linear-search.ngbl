@@ -1,0 +1,15 @@
+function find_first(values: List of Integer, target: Integer) returns Integer
+    var position = 0
+    for each value in values
+        set position to position + 1
+        if value == target
+            return position
+        end if
+    end for
+    return 0
+end function
+
+let scores = [72, 91, 84, 91]
+show find_first(scores, 91)
+show find_first(scores, 80)
+show find_first([], 91)

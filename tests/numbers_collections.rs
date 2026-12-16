@@ -177,6 +177,105 @@ fn handles_empty_lists_multiline_literals_and_large_counts() {
 }
 
 #[test]
+fn reads_list_lengths_and_one_based_positions() {
+    assert_output(
+        concat!(
+            "function pair() returns List of Integer\n    return [72, 91]\nend function\n",
+            "let scores = [72, 91, 91]\n",
+            "show length of []\nshow length of scores\n",
+            "show item at position 1 in scores\n",
+            "show item at position 1 + 2 in (scores)\n",
+            "show item at position 2 in (pair()) + 5\n",
+            "show item at position item at position 1 in [2] in [72, 91]\n",
+            "show length of (from score in scores\n    keep where score >= 80\nend)",
+        ),
+        "0\n3\n72\n91\n96\n91\n2\n",
+    );
+}
+
+#[test]
+fn list_access_words_remain_available_as_names() {
+    assert_output(
+        "function length(values: List of Integer) returns Integer\n    return length of values\nend function\nlet of = [72, 91]\nlet item = 1\nlet at = 0\nlet position = 1\nshow length(of)\nshow item at position item + at + position in of",
+        "2\n91\n",
+    );
+}
+
+#[test]
+fn rejects_invalid_list_access_operands() {
+    for (source, expected) in [
+        (
+            "show length of (72)",
+            "expected integer list, found integer",
+        ),
+        (
+            "show item at position 1 in (true)",
+            "expected integer list, found boolean",
+        ),
+        (
+            "show item at position true in [72]",
+            "expected integer, found boolean",
+        ),
+        ("show item at position 1 [72]", "expected 'in'"),
+        ("show length of pair()", "parenthesize a call"),
+    ] {
+        assert_rejected(source, expected);
+    }
+}
+
+#[test]
+fn reports_out_of_range_positions_at_the_indexed_read() {
+    for (index, list, length) in [
+        ("-9223372036854775808", "[72, 91]", 2),
+        ("-1", "[72, 91]", 2),
+        ("0", "[72, 91]", 2),
+        ("3", "[72, 91]", 2),
+        ("9223372036854775807", "[72, 91]", 2),
+        ("1", "[]", 0),
+    ] {
+        let output = run(&format!("show item at position {index} in {list}"));
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).trim_end(),
+            format!(
+                "runtime error at 1:6: position {index} is out of range for a list of length {length}"
+            ),
+        );
+    }
+}
+
+#[test]
+fn evaluates_the_position_before_the_list() {
+    let output = run("show item at position quotient(1, 0) in [9223372036854775807 + 1]");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).trim_end(),
+        "runtime error at 1:23: division by zero",
+    );
+}
+
+#[test]
+fn binary_search_handles_boundaries_and_missing_targets() {
+    let source = concat!(
+        include_str!("../examples/binary-search.ngbl"),
+        "\nShow binary_search(scores, 85).",
+        "\nshow binary_search(scores, 72)",
+        "\nshow binary_search(scores, 91)",
+        "\nshow binary_search(scores, 60)",
+        "\nshow binary_search(scores, 100)",
+        "\nshow binary_search([91], 91)",
+        "\nshow binary_search([91], 60)",
+        "\nshow binary_search([], 84)",
+    );
+    assert_output(
+        source,
+        "true\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\n",
+    );
+}
+
+#[test]
 fn reads_outer_bindings_and_supports_nested_pipeline_sources() {
     assert_output(
         "let factor = 2\nlet values = from x in [1, 2, 3]\n keep where x > 1\n transform each x * factor\nend\nlet result = from outer in from inner in values\n transform each inner + 1\nend\n keep where outer > 5\nend\nshow result",

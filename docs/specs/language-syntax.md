@@ -115,6 +115,9 @@ remaining restrictions are defined in the extension contract.
 Key sorting, laziness, callbacks, first-match lookup, grouping, deduplication, and
 ranking still need their own contracts before becoming language features.
 
+The [list-access contract](list-access.md) defines list length and one-based
+indexed reads, including out-of-range errors.
+
 The [sentence form](numbers-and-collections.md#sentence-syntax) expresses filtering
 and addition in a `From names:` block with `Keep`, `Add`, and `Save as`
 sentences, closed by `End.` See the [runnable example](../../examples/sentence-pipeline.ngbl).
@@ -141,9 +144,9 @@ not determine scope. In the collection examples, the closing `end` finishes the
 collection expression. `function`, `if`, `while`, and `for each` blocks follow the
 same rule, and `end` may carry a checked label such as `end if`.
 
-Each nested block needs its own closing `end`. Missing or unmatched `end` must be
-reported as a source-level syntax error. Further block forms and additional
-line-continuation rules remain draft.
+Each nested block needs its own closing `end`. Missing or unmatched closings
+produce a source-level syntax error. The [sentence forms](functions-and-control-flow.md#sentence-syntax)
+of functions, conditionals, and loops open with a colon and close with `End.`.
 
 ## Intended acceptance cases
 

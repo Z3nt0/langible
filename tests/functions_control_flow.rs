@@ -72,6 +72,71 @@ fn assert_runtime_error(source: &str, expected: &str) {
 }
 
 #[test]
+fn sentence_comparisons_use_integer_precedence_and_preserve_names() {
+    assert_output(
+        concat!(
+            "Let dictionary be 4.\nLet lookup be 1.\nLet is be 2.\nLet equal be 3.\n",
+            "Show dictionary is equal to is + equal - 1.\n",
+            "Show lookup is at most item at position 1 in [2].\n",
+            "Show 2 * 3 is less than 7 and true.\n",
+            "Show not (1 is equal to 2).\n",
+        ),
+        "true\ntrue\ntrue\ntrue\n",
+    );
+    assert_rejected("Show not 1 is equal to 2.", "needs parentheses");
+    assert_rejected("Show true is equal to false.", "expected integer");
+}
+
+#[test]
+fn sentence_blocks_require_their_header_and_closing_punctuation() {
+    for (source, expected) in [
+        ("While false\nEnd.", "expected ':'"),
+        ("If true:\nElse\nEnd.", "expected ':'"),
+        ("If true:\nElse if false\nEnd.", "expected ':'"),
+        ("While false:\nEnd", "expected '.'"),
+        ("Let total start at 1.\nSet total to 2", "expected '.'"),
+        (
+            "Function answer() returns Boolean:\n    Return true\nEnd.",
+            "expected '.'",
+        ),
+        ("While false:\n", "expected 'End.'"),
+        ("If true:\nend if", "unexpected 'end'"),
+        ("if true\nEnd.", "unexpected 'End'"),
+    ] {
+        assert_rejected(source, expected);
+    }
+    assert_output(
+        "If true:\n    if true\n        Show 1.\n    end if\nEnd.\n",
+        "1\n",
+    );
+}
+
+#[test]
+fn sentence_statements_follow_binding_and_function_rules() {
+    assert_output(
+        "Let total start at 1.\nSet total to total + 2.\nShow total.",
+        "3\n",
+    );
+    for (source, expected) in [
+        (
+            "Let total be 1.\nSet total to 2.",
+            "cannot update immutable binding",
+        ),
+        ("Return true.", "return is only allowed inside a function"),
+        (
+            "Function answer() returns Boolean:\n    Show true.\n    Return true.\nEnd.",
+            "show is not allowed inside a function",
+        ),
+        (
+            "Function answer() returns Boolean:\n    If true:\n        Return true.\n    End.\nEnd.",
+            "may finish without returning a value",
+        ),
+    ] {
+        assert_rejected(source, expected);
+    }
+}
+
+#[test]
 fn totals_scores_with_a_typed_function_and_labelled_blocks() {
     assert_output(
         "function passing_total(scores: List of Integer) returns Integer\n var total = 0\n for each score in scores\n  if score >= 80\n   set total to total + score\n  end if\n end for\n return total\nend function\nshow passing_total([72, 91, 84])",

@@ -51,6 +51,9 @@ assigning a list or evaluating a pipeline cannot change another binding's list.
 This prototype copies referenced lists when an owned value is required. List
 copying, stage buffers, and sorting have costs; no zero-allocation claim is made.
 
+The [list-access contract](list-access.md) defines `length of list` and
+`item at position index in list`, with checked one-based positions.
+
 ## Pipeline contract
 
 `from item in expression` opens an expression block ending with `end`. Its source
@@ -119,8 +122,9 @@ are required in these forms.
   result in the enclosing scope, with the same binding rules as `let`.
 
 The existing lowercase statements and collection expressions are also
-supported. Other English sentence patterns and irregular plurals are outside
-this slice.
+supported. The [sentence forms for functions and control flow](functions-and-control-flow.md#sentence-syntax)
+cover further statement patterns. Irregular plurals remain outside the sentence
+pipeline contract.
 
 ## Acceptance cases
 
@@ -142,7 +146,7 @@ feature. Replace that rejection with a fractional-number rejection and add posit
 integer coverage before implementation. This is a specification change, not a
 relaxation to hide an implementation failure.
 
-Fractions, money types, arbitrary-precision numbers, indexing, mutable list items,
+Fractions, money types, arbitrary-precision numbers, mutable list items,
 descending/key sorting, general control flow, functions, logical operators, grouping,
 and a query optimizer remain out of scope. Performance and human readability are
 not established by passing these tests.

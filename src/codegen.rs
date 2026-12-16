@@ -48,6 +48,15 @@ fn _ngbl_show_list(output: &mut impl Write, values: &[i64]) -> io::Result<()> {
     writeln!(output, "]")
 }
 
+fn _ngbl_list_item(position: i64, values: &[i64], line: usize, column: usize) -> Result<i64, _NgblError> {
+    position.checked_sub(1)
+        .and_then(|offset| usize::try_from(offset).ok())
+        .and_then(|offset| values.get(offset))
+        .copied()
+        .ok_or_else(|| _ngbl_error(line, column,
+            format!("position {position} is out of range for a list of length {}", values.len())))
+}
+
 trait _NgblField {
     fn field(&self) -> String;
 }
@@ -181,6 +190,15 @@ fn expression(value: &TypedExpression) -> String {
                 format!("vec![{}]", items.join(", "))
             }
         }
+        Value::ListLength(source) => format!(
+            "_ngbl_checked(i64::try_from(({}).len()).ok(), {line}, {column})?",
+            reference(source)
+        ),
+        Value::ListItem { index, source } => format!(
+            "_ngbl_list_item({}, {}, {line}, {column})?",
+            expression(index),
+            reference(source)
+        ),
         Value::Dictionary(entries) => {
             let mut rust = format!(
                 "{{\nlet mut _entries: {} = Vec::new();\n",

@@ -21,6 +21,12 @@ verbatim and checks stage order, source preservation, name and punctuation
 errors, source types, and checked addition. The new tests first failed because
 the lexer rejected sentence-ending periods.
 
+The same suite checks [list access](../specs/list-access.md) with empty lists,
+boundary positions, wrong operand types, contextual names, and evaluation
+order. Its first length test failed when the parser left `of` unconsumed.
+It runs the [binary-search example](../../examples/binary-search.ngbl) with
+additional cases for empty and single-item lists, endpoints, and absent values.
+
 `tests/dictionaries.rs` covers both literal forms, typed empty values, membership,
 lazy lookup, duplicate diagnostics, checked updates, snapshot iteration, function
 boundaries, contextual names, display escaping, invalid syntax and nesting limits.
@@ -37,6 +43,10 @@ checks programs at the maximum nesting depth through the CLI. That test reproduc
 a stack overflow in the debug compiler before the CLI moved to a sized-stack thread.
 The suite's acceptance tests were observed failing before implementation, the first
 on the unsupported `:` in a parameter annotation.
+
+The [sentence syntax](../specs/functions-and-control-flow.md#sentence-syntax)
+tests cover punctuation, binding updates, return rules, and comparison precedence.
+The binary-search example first failed on its capitalized `Function` header.
 
 The numeric/list contract was specified with new failing tests before implementation.
 The first observed failure was `show 42` being rejected by the text-only lexer. The

@@ -172,6 +172,34 @@ bindings. The existing contextual-word test must retain its `from`, `keep`, `tak
 and `where` coverage, while the `true` case moves to reserved-name rejection tests
 and new literal tests. Other new words remain contextual where unambiguous.
 
+## Sentence syntax
+
+The [binary-search example](../../examples/binary-search.ngbl) uses the sentence
+forms of functions, branches, loops, and updates. The grammar uses exact
+capitalization and punctuation.
+
+| Form | Meaning |
+| --- | --- |
+| `Let name be expression.` | Declare a fixed binding |
+| `Let name start at expression.` | Declare a binding that can be updated |
+| `Set name to expression.` | Update an existing changeable binding |
+| `Function name(parameters) returns Type:` | Open a typed value function |
+| `While condition:` | Open a loop |
+| `If condition:`, `Else if condition:`, `Else:` | Open a branch |
+| `End.` | Close the enclosing sentence block |
+| `Return expression.` | Return a value from a function |
+| `Show expression.` | Display a value outside a function |
+
+Each block header and closing sentence occupies its own line. One `End.`
+closes the entire `If` chain. The closing form follows the opener, including
+when blocks of the two spellings are nested. The existing rules for scope,
+return coverage, update permissions, and function effects apply.
+
+`is equal to`, `is less than`, and `is at most` are integer comparisons
+equivalent to `==`, `<`, and `<=`. They have the same precedence, grouping,
+and operand rules in either spelling of a statement. The words in these
+phrases remain available as names.
+
 ## Selected dependencies and effects
 
 ### No top-level captures

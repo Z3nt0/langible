@@ -37,9 +37,11 @@ backend. No source program is executed during `check` or `build`.
 
 Validated expressions carry text, integer, Boolean, integer-list, or dictionary types. Generated
 scalars use immutable Rust string literals, `i64`, or `bool`. Integer lists use
-`Vec<i64>`. Referenced lists are copied when an owned value is needed, while display
-borrows an existing list. Updating a `var` changes its binding without changing
-another binding's snapshot. General mutable values and ownership remain future work.
+`Vec<i64>`. Referenced lists are copied when an owned value is needed. Display,
+length, and indexed reads borrow existing lists. A [list position](../specs/list-access.md)
+is converted from a one-based integer to a checked slice index. Updating a `var`
+changes its binding without changing another binding's snapshot. General mutable
+values and ownership remain future work.
 
 [Dictionaries](../specs/dictionaries.md) lower to a vector of typed key-value
 pairs. Appending, replacing in place, and [order-preserving removal](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.remove)
@@ -74,6 +76,10 @@ top-level bindings. The parser rejects `show`, nested functions, and top-level
 `return` by position. Return coverage is conservative: a `return`, or an `if` whose
 branches all return and that ends with `else`, ends a path; loops never do. This matches Rust's divergence
 analysis, so generated functions need no fallback value.
+
+The parser maps [sentence statements and comparisons](../specs/functions-and-control-flow.md#sentence-syntax)
+to the existing syntax tree. Both spellings use the same type checks, scope
+rules, and code generation.
 
 Each Langible function lowers to a Rust function returning `Result`. A trailing
 `_depth` argument counts active calls; each call site checks it before entering

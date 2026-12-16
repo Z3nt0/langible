@@ -75,7 +75,7 @@ impl fmt::Display for Diagnostic {
             Self::UnknownName { name, .. } => write!(formatter, "unknown name '{name}'"),
             Self::ImmutableBinding { name, .. } => write!(
                 formatter,
-                "cannot update immutable binding '{name}'; declare it with 'var' to allow updates"
+                "cannot update immutable binding '{name}'; declare it with 'var' or 'Let ... start at' to allow updates"
             ),
             Self::DuplicateName { name, .. } => {
                 write!(formatter, "name '{name}' is already declared")
