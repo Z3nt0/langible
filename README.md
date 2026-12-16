@@ -147,6 +147,8 @@ a temporary directory.
 ## Project documents
 
 - [Overview and project structure](docs/overview.md)
+- [Roadmap](docs/roadmap.md)
+- [Project checklist](docs/development/checklist.md)
 - [Initial scope](docs/specs/initial-scope.md)
 - [Selected syntax direction and intended examples](docs/specs/language-syntax.md)
 - [First compiler contract](docs/specs/first-compiler.md)
