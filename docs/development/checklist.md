@@ -1,40 +1,46 @@
-# Langible project checklist
+# Langible capability checklist
 
-The [roadmap](../roadmap.md) explains the milestone order. Mark an item complete
-when its result is available in the project docs or verification record.
+Use this checklist to track what Langible can express, from data structures and
+algorithms to complete programs. Checked items have compiler support or runnable
+examples. Open items are candidates to consider as the language develops.
 
-## Compiler and pilot materials
+## Data structures and algorithms
 
-- [x] Implement the [sentence pipeline](../specs/numbers-and-collections.md#sentence-syntax)
-  alongside the existing collection expression.
-- [x] Run the [exact example](../../examples/sentence-pipeline.ngbl) through
-  `check` and `run`. Confirm it prints `[96, 89]`.
-- [x] Publish the [participant handout](readability-test.md) and
-  [facilitator key](testing.md#facilitator-key).
+- [x] Create and traverse integer lists, including empty lists and lists with
+  duplicates. [List contract](../specs/numbers-and-collections.md#integer-lists)
+- [x] Filter, transform, take, and sort integers with [collection pipelines](../../examples/collections.ngbl).
+- [x] Filter and add to each value with a [sentence pipeline](../../examples/sentence-pipeline.ngbl).
+- [x] Look up keys with a fallback, check membership, update entries, and
+  iterate in insertion order. [Dictionary example](../../examples/dictionaries.ngbl)
+- [x] Sum matching items with a loop and an accumulator. [Functions example](../../examples/functions.ngbl)
+- [x] Add runnable examples for [linear search](../../examples/linear-search.ngbl)
+  and [frequency counting](../../examples/frequency-counting.ngbl).
+- [x] Read list length and items at [one-based positions](../specs/list-access.md),
+  with checked out-of-range errors.
+- [x] Search a sorted list in the [binary-search example](../../examples/binary-search.ngbl).
+- [ ] Consider stacks, queues, and tree or graph traversal as use cases arise.
 
-## Next milestone
+## Language and program structure
 
-- [ ] Ask three first-time readers to complete the handout individually.
-- [ ] Record first-attempt output predictions, cutoff edits, and any wording
-  that made readers pause.
-- [ ] Summarize recurring issues and record the decision on wording,
-  documentation, or diagnostics.
+- [x] Work with text, Booleans, and checked 64-bit integers. Declare immutable
+  and mutable bindings and update mutable bindings with `set`.
+  [Syntax reference](../specs/language-syntax.md)
+- [x] Use conditional branches, loops, and typed value functions with
+  [recursion](../specs/functions-and-control-flow.md#value-functions).
+- [ ] Define additional collection types and named records as programs need
+  richer data.
+- [ ] Define modules and imports for sharing code across source files.
 
-## First application and developer preview
+## Complete programs and tooling
 
-- [ ] Choose the first application and record its reader, input, expected
-  output, and a realistic edit.
-- [ ] Agree on a language contract and acceptance cases for any new compiler
-  behavior the application needs.
-- [ ] Add the runnable application example and verify its documented output
-  and a representative failure case.
-- [ ] Follow [local setup](setup.md) from a fresh Windows x64 checkout and run
-  the [configured checks](commands.md).
-- [ ] Document the preview distribution method and verified platform.
+- [x] Print results and use [compiler commands](commands.md) to check, build,
+  and run a source file.
+- [ ] Choose a first application and write a runnable example with a sample
+  input, expected output, and a representative edit.
+- [ ] Decide which external inputs the application needs, such as command-line
+  arguments or text files, and define how failures are reported.
+- [ ] Verify setup and native execution from a fresh checkout, then document
+  how to obtain and run the developer preview.
 
-## Performance and platforms
-
-- [ ] Record a reproducible comparison with equivalent Rust on a representative
-  workload.
-- [ ] Choose any additional platform based on demand, then verify native build
-  and execution before documenting support.
+See the [roadmap](../roadmap.md) for milestone order, performance measurement,
+and platform support.

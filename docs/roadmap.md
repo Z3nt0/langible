@@ -5,18 +5,10 @@ programmers to understand and edit. The current compiler checks, builds, and
 runs `.ngbl` programs on Windows x64. It supports both collection pipeline
 forms, typed functions, control flow, and ordered dictionaries.
 
-This is a proposed milestone order. Use the [project checklist](development/checklist.md)
-to track the work.
+This is a proposed milestone order. The [capability checklist](development/checklist.md)
+tracks what the language can express and lists candidates for future work.
 
-## 1. Evaluate the sentence syntax
-
-Start with the [two-minute reader pilot](development/readability-test.md). Record
-whether readers can predict the output and change the cutoff correctly on the
-first attempt. Pay attention to how they interpret `Keep`, `Add`, and `Save as`.
-Use the observations to decide whether to keep the wording, clarify the example
-or diagnostics, or draft a syntax revision.
-
-## 2. Choose the first application
+## 1. Choose the first application
 
 Pick one task a target reader would want to run and edit. A score or attendance
 report is a candidate because the current compiler can store scores by name,
@@ -25,14 +17,14 @@ input, the expected output, and one realistic edit. If the task exposes a
 compiler gap, agree on its language contract and acceptance cases before
 implementation.
 
-## 3. Prepare a developer preview
+## 2. Prepare a developer preview
 
 Use the first application to verify the path from a fresh checkout to a working
 native program on Windows x64. Run the [configured checks](development/commands.md),
 exercise both the successful path and a common error, and document the chosen
 distribution method and verified platform.
 
-## 4. Measure performance and assess platform support
+## 3. Measure performance and assess platform support
 
 Once a representative application exists, compare its native runtime with an
 equivalent Rust program using the same inputs and observable behavior. Report

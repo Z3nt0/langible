@@ -93,16 +93,6 @@ the Rust backend.
 
 ## Human evaluation
 
-Give first-time readers the [two-minute participant handout](readability-test.md).
-Record whether each answer was correct on the first attempt, and note any wording
-the reader found unclear.
-
-### Facilitator key
-
-- **Original output** is `[96, 89]`. The filter keeps `91` and `84`, then the
-  program adds `5` to each.
-- **Edited line** is `Keep scores of at least 85.` The new output is `[96]`.
-
-A broader evaluation should include nontechnical users with varied English
+A future readability evaluation can include nontechnical users with varied English
 reading proficiency and measure output prediction, mutation identification,
 targeted edits, defect detection, repair correctness, and confidence.
