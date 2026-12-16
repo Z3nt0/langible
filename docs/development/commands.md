@@ -36,6 +36,7 @@ working platform linker.
 | `cargo run --locked --offline -- run examples/score-report.ngbl` | List the students who meet an editable score cutoff and count them |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |
+| `cargo bench --locked --offline --bench runtime` | Compare Langible with handwritten Rust for the [performance baseline](performance.md) |
 | `cargo install --locked --path .` | Install the `langible` command for the [developer preview](developer-preview.md) |
 | `cargo uninstall langible` | Remove the installed command |
 

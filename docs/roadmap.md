@@ -44,12 +44,11 @@ without Rust or the C++ Build Tools is still untested.
 
 ## 3. Measure performance and assess platform support
 
-Once a representative application exists, compare its native runtime with an
-equivalent Rust program using the same inputs and observable behavior. Report
-program compilation time separately from runtime if measuring both. Record the
-inputs, toolchains, and optimization settings so later runs can reproduce the
-comparison. Evaluate additional platforms with the native build and execution
-tests before listing them as supported.
+The [performance baseline](development/performance.md) compares six Langible
+programs with equivalent Rust on Windows x64. Arithmetic keeps up with Rust, while
+list and dictionary work is several times slower. Evaluate an additional platform
+with the native build and execution tests, then run the same baseline there before
+listing it as supported.
 
 ## 4. Model larger programs and typed errors
 
@@ -93,8 +92,11 @@ collection pipelines or async execution.
 
 ## 8. Optimize measured workloads
 
-Use the baseline to identify costly copies, allocations, and collection
-traversals. Evaluate pipeline fusion against the
+The [baseline](development/performance.md#where-the-time-goes) points to three
+changes that keep current behavior: borrow lists passed to functions that only
+read them, update a dictionary in place when its old value is being replaced, and
+find dictionary keys without scanning every entry. These do not depend on the
+ownership milestone and could be done earlier. Evaluate pipeline fusion against the
 [eager pipeline contract](specs/numbers-and-collections.md#pipeline-contract).
 Any fusion must preserve output order, duplicates, and which checked error is
 reported when multiple stages can fail. Keep semantic regression cases alongside
@@ -121,7 +123,7 @@ and the first ownership prototype.
 | Time from now | Target |
 | --- | --- |
 | Months 1–2 | Run the score report with a representative reader and try the Windows x64 developer preview on a clean machine. |
-| Months 3–4 | Record a repeatable performance baseline against equivalent Rust and assess one additional target. |
+| Months 3–4 | Assess one additional target and repeat the performance baseline there. |
 | Months 5–8 | Run a multi-file example that shares a type and handles a recoverable error. |
 | Months 9–12 | Draft copy, move, borrow, and cleanup rules. Prototype ownership analysis across branches and loops. |
 | Year 2 | Validate the first ownership and resource-lifetime rules, verify a small C interoperability example, and build a file-processing tool with an initial standard library. |

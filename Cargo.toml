@@ -8,6 +8,10 @@ publish = false
 
 [dependencies]
 
+[[bench]]
+name = "runtime"
+harness = false
+
 [lints.rust]
 unsafe_code = "forbid"
 

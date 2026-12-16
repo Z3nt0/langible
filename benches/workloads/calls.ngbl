@@ -1,0 +1,8 @@
+Function fibonacci(number: Integer) returns Integer:
+    If number is less than 2:
+        Return number.
+    End.
+    Return fibonacci(number - 1) + fibonacci(number - 2).
+End.
+
+Show fibonacci(40).

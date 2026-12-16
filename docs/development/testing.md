@@ -73,6 +73,14 @@ a new clone outside this checkout. Set `CARGO_INSTALL_ROOT` to a temporary folde
 so the rehearsal does not replace an installed `langible`. Update the guide's
 verification date and list any step that was skipped.
 
+## Performance
+
+The [performance baseline](performance.md) checks that each Langible workload
+prints the same output as its Rust version before timing it. It is not part of
+`cargo test` and has no pass or fail threshold. Run it before and after a change
+to code generation. `cargo fmt` does not reach the Rust workloads, so format them
+with `rustfmt --edition 2024 benches/workloads/*.rs`.
+
 ## Structural checks
 
 - Verify all relative Markdown links resolve to tracked documents.

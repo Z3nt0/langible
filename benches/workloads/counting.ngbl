@@ -1,0 +1,18 @@
+Let counts start at empty Dictionary of Integer to Integer.
+Let seed start at 1.
+Let round start at 0.
+While round is less than 1000000:
+    Set seed to remainder(seed * 48271, 2147483647).
+    Let key be remainder(seed, 1000).
+    If counts has key key:
+        Let count be lookup key in counts otherwise 0.
+        Set counts to counts changing key to count + 1.
+    Else:
+        Set counts to counts adding key as 1.
+    End.
+    Set round to round + 1.
+End.
+
+Show lookup 0 in counts otherwise 0.
+Show lookup 500 in counts otherwise 0.
+Show lookup 999 in counts otherwise 0.

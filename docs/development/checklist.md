@@ -41,6 +41,8 @@ examples. Open items are candidates to consider as the language develops.
   arguments or text files, and define how failures are reported.
 - [x] Verify installation and native execution from a fresh checkout, and document
   how to obtain and run the [developer preview](developer-preview.md).
+- [x] Compare runtime and compilation time with equivalent Rust in the
+  [performance baseline](performance.md).
 - [ ] Try the developer preview on a Windows machine without Rust or the C++
   Build Tools.
 

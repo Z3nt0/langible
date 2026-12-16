@@ -15,7 +15,9 @@ The approved [readability revisions](specs/readability-revisions.md) replace
 integer `/` and `%` with `quotient` and `remainder` and require explicit Boolean
 grouping. The [dictionary contract](specs/dictionaries.md) adds ordered key-value pairs,
 explicit updates, and lookups with a required fallback.
-Rust-comparable runtime performance is a target, not a measured result.
+Rust-comparable runtime performance is a target. The
+[performance baseline](development/performance.md) meets it for arithmetic but not
+for function calls, lists, or dictionaries.
 
 ## Current structure
 
@@ -35,6 +37,7 @@ are defined in the [compiler architecture](architecture/compiler.md).
 | `src/` | Frontend, generated Rust backend, native driver, and CLI |
 | `examples/` | Runnable programs within the implemented subset |
 | `tests/` | CLI and native-execution acceptance tests |
+| `benches/` | Paired Langible and Rust programs for the performance baseline |
 | `docs/specs/` | Scope and future language behavior specifications |
 | `docs/development/` | Setup, commands, and verification guidance |
 | `.gitattributes` | Text and line-ending conventions, including `.ngbl` files |

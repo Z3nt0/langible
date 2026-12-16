@@ -98,7 +98,9 @@ profile. Library callers that pass maximally nested source must provide comparab
 stack.
 
 Checked arithmetic and stable-sort behavior were verified against the installed
-Rust 1.96 standard-library documentation. Runtime performance has not been measured.
+Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)
+measures the cost of copying lists and dictionaries, scanning dictionaries, and
+eager stages.
 
 ## Files and processes
 

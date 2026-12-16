@@ -34,9 +34,10 @@ happening:
   Optional labels such as `end if` and `end for` are checked by the compiler.
 
 Readable doesn't have to mean slow. The compiler turns `.ngbl` source into Rust and
-uses `rustc` to build native executables. Whether Langible is actually easier to
-read, review, and safely edit has not been tested with users yet, and runtime
-performance has not been benchmarked. Both are goals, not results.
+uses `rustc` to build native executables. In the first
+[performance baseline](docs/development/performance.md), arithmetic kept up with
+handwritten Rust, while lists and dictionaries were much slower. Whether Langible is
+actually easier to read, review, and safely edit has not been tested with users yet.
 
 ## What it looks like
 
@@ -165,6 +166,7 @@ a temporary directory.
 - [Local setup](docs/development/setup.md)
 - [Available commands](docs/development/commands.md)
 - [Verification](docs/development/testing.md)
+- [Performance baseline](docs/development/performance.md)
 - [Agent and contributor instructions](AGENTS.md)
 
 ## Contributing
