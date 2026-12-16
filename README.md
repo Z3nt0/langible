@@ -115,7 +115,10 @@ and mutable list items remain unimplemented. Windows x64 is the first verified p
 
 ## Try it
 
-Install Rust 1.96 or later and a native linker, then run:
+To install the `langible` command on Windows x64, follow the
+[developer preview](docs/development/developer-preview.md). To run the examples
+from a checkout without installing it, you need Rust 1.96 or later and a native
+linker:
 
 ```sh
 cargo run --locked --offline -- check examples/hello.ngbl
@@ -132,6 +135,9 @@ The [example](examples/hello.ngbl) updates a text binding and prints:
 ```text
 Hello, Langible!
 ```
+
+For a complete example, run the [score report](docs/specs/score-report.md) and
+edit its cutoff to see how the results change.
 
 On Windows, build and execute a standalone binary:
 
@@ -155,6 +161,7 @@ a temporary directory.
 - [Numbers and collections contract](docs/specs/numbers-and-collections.md)
 - [Dictionary contract](docs/specs/dictionaries.md)
 - [Compiler architecture](docs/architecture/compiler.md)
+- [Developer preview](docs/development/developer-preview.md)
 - [Local setup](docs/development/setup.md)
 - [Available commands](docs/development/commands.md)
 - [Verification](docs/development/testing.md)

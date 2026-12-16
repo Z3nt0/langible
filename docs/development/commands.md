@@ -33,8 +33,11 @@ working platform linker.
 | `cargo run --locked --offline -- run examples/linear-search.ngbl` | Find the first matching position, or zero if the target is absent |
 | `cargo run --locked --offline -- run examples/frequency-counting.ngbl` | Count repeated integers in first-seen order |
 | `cargo run --locked --offline -- run examples/binary-search.ngbl` | Find a target in a sorted integer list using sentence syntax and one-based indexed reads |
+| `cargo run --locked --offline -- run examples/score-report.ngbl` | List the students who meet an editable score cutoff and count them |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |
+| `cargo install --locked --path .` | Install the `langible` command for the [developer preview](developer-preview.md) |
+| `cargo uninstall langible` | Remove the installed command |
 
 After the Windows build, execute `.\target\hello.exe` in PowerShell. Explicit
 outputs must have existing parent directories and must not already exist. Without

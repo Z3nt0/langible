@@ -3,7 +3,8 @@
 Langible is a new programming language intended to use `.ngbl` source files. It
 targets nontechnical people and AI-assisted programmers who need to understand,
 review, safely edit, and maintain code. The initial contributor is the language's
-creator. The first application use case remains open.
+creator. The first application is a [score report](specs/score-report.md) that
+lists the students who meet an editable cutoff.
 
 The [selected syntax direction](specs/language-syntax.md) uses compact declarations,
 explicit `set` updates, descriptive collection operations, and `end` blocks.
@@ -43,10 +44,10 @@ network integrations. Rust and the platform linker are build-time requirements.
 
 ## Open decisions
 
-- The first programming task Langible should support.
 - Full grammar, type system, and remaining runtime behavior.
 - Platforms beyond the verified Windows x64 target.
-- Distribution model. The source is licensed under MIT.
+- Prebuilt downloads. The [developer preview](development/developer-preview.md)
+  installs from source with Cargo. The source is licensed under MIT.
 
 The compiler can check, build, and run `.ngbl` programs using text, integers,
 Booleans, integer lists, and dictionaries. The broader language specification remains

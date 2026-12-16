@@ -33,6 +33,9 @@ boundaries, contextual names, display escaping, invalid syntax and nesting limit
 The initial tests failed at the first entry of a multiline literal and on the
 dictionary type annotation. Run [the example](../../examples/dictionaries.ngbl)
 to see the original scores, updated roster, missing-key fallback, and qualifying name.
+The suite also runs the [score report](../specs/score-report.md) with the sample
+cutoff, a higher cutoff, and a cutoff that leaves zero matches. It checks that a
+score entered as text is rejected.
 
 `tests/functions_control_flow.rs` covers typed signatures and calls, forward and
 mutual recursion, the 128-call depth limit, return coverage, `if`/`while`/`for each`
@@ -62,6 +65,13 @@ in an acceptance test.
 
 The suite invokes the actual installed Rust compiler and native linker. It needs
 neither a database nor network access. Windows x64 is the verified platform.
+
+## Developer preview
+
+Before announcing a preview, repeat the [preview guide](developer-preview.md) from
+a new clone outside this checkout. Set `CARGO_INSTALL_ROOT` to a temporary folder
+so the rehearsal does not replace an installed `langible`. Update the guide's
+verification date and list any step that was skipped.
 
 ## Structural checks
 

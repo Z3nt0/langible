@@ -35,12 +35,14 @@ examples. Open items are candidates to consider as the language develops.
 
 - [x] Print results and use [compiler commands](commands.md) to check, build,
   and run a source file.
-- [ ] Choose a first application and write a runnable example with a sample
-  input, expected output, and a representative edit.
+- [x] Build the first application, a [score report](../specs/score-report.md) with
+  a sample roster, expected output, and an editable cutoff.
 - [ ] Decide which external inputs the application needs, such as command-line
   arguments or text files, and define how failures are reported.
-- [ ] Verify setup and native execution from a fresh checkout, then document
-  how to obtain and run the developer preview.
+- [x] Verify installation and native execution from a fresh checkout, and document
+  how to obtain and run the [developer preview](developer-preview.md).
+- [ ] Try the developer preview on a Windows machine without Rust or the C++
+  Build Tools.
 
 See the [roadmap](../roadmap.md) for milestone order, performance measurement,
 and platform support.

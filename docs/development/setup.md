@@ -1,5 +1,8 @@
 # Local setup
 
+This guide is for working on the compiler. To install and try Langible, follow the
+[developer preview](developer-preview.md).
+
 Development requires Git, Rust 1.96 or later, and Cargo. The compiler uses Rust 2024
 and no application framework or third-party crates. Keep the generated Cargo.lock
 versioned.
@@ -21,10 +24,7 @@ Clippy and rustfmt are required for verification. If absent, install the officia
 components with `rustup component add clippy rustfmt`. No component installation
 is needed when they are already present.
 
-The local checkout is at `C:\Users\anthony\anthony-git\langible`.
-
-For another checkout, authenticate to GitHub with an account that has access to the
-private repository, then run:
+Clone the public repository:
 
 ```sh
 git clone https://github.com/Z3nt0/langible.git
@@ -38,8 +38,7 @@ git config --get user.name
 git config --get user.email
 ```
 
-Git identity configuration is local to each checkout. The initial checkout uses the
-creator's existing Z3nt0 name and GitHub noreply email. Credentials are managed
+Git identity configuration can be local to each checkout. Credentials are managed
 outside the repository.
 
 Read [the overview](../overview.md), [compiler architecture](../architecture/compiler.md),
