@@ -21,8 +21,11 @@ resource lifetime, and the cost of operations.
   and iteration. The [scores example](../examples/collections.ngbl) prints
   `[96, 89]` as its first result. Runnable examples cover
   [linear search](../examples/linear-search.ngbl),
-  [frequency counting](../examples/frequency-counting.ngbl), and
-  [binary search](../examples/binary-search.ngbl). See the
+  [frequency counting](../examples/frequency-counting.ngbl),
+  [binary search](../examples/binary-search.ngbl),
+  [breadth-first](../examples/breadth-first-search.ngbl) and
+  [depth-first](../examples/depth-first-search.ngbl) graph search, and
+  [tree traversal](../examples/tree-traversal.ngbl). See the
   [capability checklist](development/checklist.md) for further details.
 
 The milestones below are proposed. Agree on language behavior and executable

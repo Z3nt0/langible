@@ -1,0 +1,32 @@
+function total_size(folder: Integer, sizes: Dictionary of Integer to Integer, subfolders: Dictionary of Integer to List of Integer) returns Integer
+    var total = lookup folder in sizes otherwise 0
+    for each subfolder in lookup folder in subfolders otherwise []
+        set total to total + total_size(subfolder, sizes, subfolders)
+    end for
+    return total
+end function
+
+function levels(folder: Integer, subfolders: Dictionary of Integer to List of Integer) returns Integer
+    var deepest = 0
+    for each subfolder in lookup folder in subfolders otherwise []
+        let depth = levels(subfolder, subfolders)
+        if depth > deepest
+            set deepest to depth
+        end if
+    end for
+    return deepest + 1
+end function
+
+let sizes = dictionary
+    1 to 10
+    2 to 5
+    3 to 20
+    4 to 25
+    5 to 40
+end dictionary
+let subfolders = dictionary
+    1 to [2, 3]
+    2 to [4, 5]
+end dictionary
+show total_size(1, sizes, subfolders)
+show levels(1, subfolders)

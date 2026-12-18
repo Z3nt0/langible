@@ -1,0 +1,33 @@
+function steps_from(start: Integer, roads: Dictionary of Integer to List of Integer) returns Dictionary of Integer to Integer
+    var steps = dictionary start to 0 end
+    var queue = dictionary 1 to start end
+    var front = 1
+    var back = 1
+
+    while front <= back
+        let place = lookup front in queue otherwise start
+        set queue to queue removing front
+        set front to front + 1
+
+        let next_step = (lookup place in steps otherwise 0) + 1
+        for each neighbor in lookup place in roads otherwise []
+            if not (steps has key neighbor)
+                set steps to steps adding neighbor as next_step
+                set back to back + 1
+                set queue to queue adding back as neighbor
+            end if
+        end for
+    end while
+
+    return steps
+end function
+
+let roads = dictionary
+    1 to [2, 3]
+    2 to [1, 4]
+    3 to [1, 4]
+    4 to [2, 3, 5]
+    5 to [4]
+    6 to []
+end dictionary
+show steps_from(1, roads)

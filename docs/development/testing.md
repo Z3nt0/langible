@@ -44,6 +44,13 @@ before and after that change. The change was also checked once with 800 randomly
 generated programs, whose output, errors, and exit codes matched the previous
 compiler. That generator is not in the repository.
 
+`tests/traversal.rs` runs the [breadth-first](../../examples/breadth-first-search.ngbl),
+[depth-first](../../examples/depth-first-search.ngbl), and
+[tree](../../examples/tree-traversal.ngbl) examples. It covers cycles, repeated
+links, isolated nodes, and nodes missing from the graph. It also checks that the
+stack version follows a 200-node path, while the recursive tree version handles
+128 levels and reports a readable error at 129.
+
 `tests/functions_control_flow.rs` covers typed signatures and calls, forward and
 mutual recursion, the 128-call depth limit, return coverage, `if`/`while`/`for each`
 execution and snapshots, `else if` chain order and scoping, early return, lexical scopes and shadowing, parameter-only

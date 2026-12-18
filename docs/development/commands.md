@@ -33,6 +33,9 @@ working platform linker.
 | `cargo run --locked --offline -- run examples/linear-search.ngbl` | Find the first matching position, or zero if the target is absent |
 | `cargo run --locked --offline -- run examples/frequency-counting.ngbl` | Count repeated integers in first-seen order |
 | `cargo run --locked --offline -- run examples/binary-search.ngbl` | Find a target in a sorted integer list using sentence syntax and one-based indexed reads |
+| `cargo run --locked --offline -- run examples/breadth-first-search.ngbl` | Find the fewest steps from one place to each place it can reach, using a queue |
+| `cargo run --locked --offline -- run examples/depth-first-search.ngbl` | Number places in depth-first visit order, using a stack |
+| `cargo run --locked --offline -- run examples/tree-traversal.ngbl` | Total folder sizes and count folder levels with recursion |
 | `cargo run --locked --offline -- run examples/score-report.ngbl` | List the students who meet an editable score cutoff and count them |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |

@@ -18,7 +18,15 @@ examples. Open items are candidates to consider as the language develops.
 - [x] Read list length and items at [one-based positions](../specs/list-access.md),
   with checked out-of-range errors.
 - [x] Search a sorted list in the [binary-search example](../../examples/binary-search.ngbl).
-- [ ] Consider stacks, queues, and tree or graph traversal as use cases arise.
+- [x] Traverse a graph with a queue in [breadth-first search](../../examples/breadth-first-search.ngbl)
+  and with a stack in [depth-first search](../../examples/depth-first-search.ngbl).
+  Both keep waiting items in a dictionary keyed by position.
+- [x] Total sizes and measure depth in a [tree](../../examples/tree-traversal.ngbl)
+  with recursion, up to 128 levels.
+- [ ] Decide whether lists need a way to add and remove items. Stacks and queues
+  currently track positions by hand.
+- [ ] Decide whether lists can hold text. Graph and tree nodes must be integers
+  because each node's neighbors are an integer list.
 
 ## Language and program structure
 
