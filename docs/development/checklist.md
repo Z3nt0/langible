@@ -24,7 +24,8 @@ examples. Open items are candidates to consider as the language develops.
 - [x] Total sizes and measure depth in a [tree](../../examples/tree-traversal.ngbl)
   with recursion, up to 128 levels.
 - [ ] Decide whether lists need a way to add and remove items. Stacks and queues
-  currently track positions by hand.
+  currently track positions by hand. The approved [list updates contract](../specs/list-updates.md)
+  awaits implementation.
 - [ ] Decide whether lists can hold text. Graph and tree nodes must be integers
   because each node's neighbors are an integer list.
 
