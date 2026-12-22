@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::ast::{BinaryOperator, Update};
+use crate::ast::{BinaryOperator, ListEnd, Update};
 use crate::validate::{
     BindingId, FunctionId, Type, TypedExpression, TypedStage, ValidatedFunction, ValidatedProgram,
     ValidatedStatement, Value,
@@ -55,6 +55,29 @@ fn _ngbl_list_item(position: i64, values: &[i64], line: usize, column: usize) ->
         .copied()
         .ok_or_else(|| _ngbl_error(line, column,
             format!("position {position} is out of range for a list of length {}", values.len())))
+}
+
+fn _ngbl_end_item(values: &[i64], first: bool, line: usize, column: usize) -> Result<i64, _NgblError> {
+    let item = if first { values.first() } else { values.last() };
+    item.copied().ok_or_else(|| _ngbl_error(line, column,
+        format!("cannot read the {} item of an empty list", _ngbl_end(first))))
+}
+
+fn _ngbl_remove_end(values: &mut Vec<i64>, first: bool, line: usize, column: usize) -> Result<(), _NgblError> {
+    if values.is_empty() {
+        return Err(_ngbl_error(line, column,
+            format!("cannot remove the {} item of an empty list", _ngbl_end(first))));
+    }
+    if first {
+        values.remove(0);
+    } else {
+        values.pop();
+    }
+    Ok(())
+}
+
+fn _ngbl_end(first: bool) -> &'static str {
+    if first { "first" } else { "last" }
 }
 
 trait _NgblField {
@@ -199,6 +222,12 @@ fn expression(value: &TypedExpression) -> String {
             expression(index),
             reference(source)
         ),
+        Value::EndItem { end, source } => end_item(*end, source, line, column),
+        Value::Append {
+            source,
+            value: item,
+        } => list_append(source, item),
+        Value::RemoveEnd { source, end } => list_removal(source, *end, line, column),
         Value::Dictionary(entries) => {
             let mut rust = format!(
                 "{{\nlet mut _entries: {} = Vec::new();\n",
@@ -306,6 +335,34 @@ fn expression(value: &TypedExpression) -> String {
     }
 }
 
+fn end_item(end: ListEnd, source: &TypedExpression, line: usize, column: usize) -> String {
+    format!(
+        "_ngbl_end_item({}, {}, {line}, {column})?",
+        reference(source),
+        is_first(end)
+    )
+}
+
+fn list_append(source: &TypedExpression, item: &TypedExpression) -> String {
+    format!(
+        "{{\nlet mut _items: Vec<i64> = {};\nlet _value: i64 = {};\n_items.push(_value);\n_items\n}}",
+        expression(source),
+        expression(item)
+    )
+}
+
+fn list_removal(source: &TypedExpression, end: ListEnd, line: usize, column: usize) -> String {
+    format!(
+        "{{\nlet mut _items: Vec<i64> = {};\n_ngbl_remove_end(&mut _items, {}, {line}, {column})?;\n_items\n}}",
+        expression(source),
+        is_first(end)
+    )
+}
+
+fn is_first(end: ListEnd) -> bool {
+    matches!(end, ListEnd::First)
+}
+
 fn is_collection(kind: Type) -> bool {
     matches!(kind, Type::IntegerList | Type::Dictionary(..))
 }
@@ -392,25 +449,34 @@ struct Bindings {
 }
 
 fn update_in_place(target: BindingId, value: &TypedExpression) -> Option<String> {
-    let Value::Update {
-        source,
-        key,
-        operation,
-    } = &value.value
-    else {
-        return None;
+    let source = match &value.value {
+        Value::Update { source, .. }
+        | Value::Append { source, .. }
+        | Value::RemoveEnd { source, .. } => source,
+        _ => return None,
     };
     if !matches!(source.value, Value::Binding(id) if id == target) {
         return None;
     }
     let BindingId(id) = target;
-    Some(format!(
-        "{{\nlet _key = {};\nlet _operation = {};\n_ngbl_update(&mut _binding_{id}, _key, _operation, {}, {})?;\n}}\n",
-        expression(key),
-        update_operation(operation),
-        value.position.line,
-        value.position.column
-    ))
+    let line = value.position.line;
+    let column = value.position.column;
+    match &value.value {
+        Value::Update { key, operation, .. } => Some(format!(
+            "{{\nlet _key = {};\nlet _operation = {};\n_ngbl_update(&mut _binding_{id}, _key, _operation, {line}, {column})?;\n}}\n",
+            expression(key),
+            update_operation(operation)
+        )),
+        Value::Append { value: item, .. } => Some(format!(
+            "{{\nlet _value: i64 = {};\n_binding_{id}.push(_value);\n}}\n",
+            expression(item)
+        )),
+        Value::RemoveEnd { end, .. } => Some(format!(
+            "_ngbl_remove_end(&mut _binding_{id}, {}, {line}, {column})?;\n",
+            is_first(*end)
+        )),
+        _ => None,
+    }
 }
 
 fn loop_source(source: &TypedExpression, body: &[ValidatedStatement]) -> String {

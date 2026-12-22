@@ -105,7 +105,9 @@ The compiler supports text, checked signed 64-bit integers, arithmetic and integ
 comparisons, `let`/`var` declarations, type-preserving `set` updates, and `show`.
 Eager integer lists support `keep where`, `transform each`, `take`, and
 `sort ascending`, with `end` closing each pipeline. Inputs and duplicates are
-preserved unless a stage explicitly removes occurrences.
+preserved unless a stage explicitly removes occurrences. A list can
+[add an item](docs/specs/list-updates.md) at the end and read or remove its
+first or last item.
 
 `true`/`false` with short-circuit `and`, `or`, and `not`; `if`/`else if`/`else`, `while`, and
 `for each` blocks with lexical scopes; and typed value functions with checked returns,

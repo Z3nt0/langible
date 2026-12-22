@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType, Name,
-    Stage, Statement, Update, ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType, ListEnd,
+    Name, Stage, Statement, Update, ValueType,
 };
 use crate::{Diagnostic, Position};
 
@@ -30,6 +30,18 @@ pub(crate) enum Value {
     ListItem {
         index: Box<TypedExpression>,
         source: Box<TypedExpression>,
+    },
+    EndItem {
+        end: ListEnd,
+        source: Box<TypedExpression>,
+    },
+    Append {
+        source: Box<TypedExpression>,
+        value: Box<TypedExpression>,
+    },
+    RemoveEnd {
+        source: Box<TypedExpression>,
+        end: ListEnd,
     },
     Dictionary(Vec<(TypedExpression, TypedExpression)>),
     Lookup {
@@ -185,6 +197,9 @@ fn check_duplicate_keys(entries: &[(TypedExpression, TypedExpression)]) -> Resul
             | Value::List(_)
             | Value::ListLength(_)
             | Value::ListItem { .. }
+            | Value::EndItem { .. }
+            | Value::Append { .. }
+            | Value::RemoveEnd { .. }
             | Value::Boolean(_)
             | Value::Dictionary(_)
             | Value::Update { .. }
@@ -381,6 +396,38 @@ impl Validator {
         ))
     }
 
+    fn end_item(&mut self, end: ListEnd, source: Expression) -> Result<(Value, Type), Diagnostic> {
+        let source = self.checked_operand(source, Type::IntegerList)?;
+        Ok((Value::EndItem { end, source }, Type::Integer))
+    }
+
+    fn list_append(
+        &mut self,
+        source: Expression,
+        value: Expression,
+        position: Position,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let source = Box::new(self.expression(source)?);
+        if let Type::Dictionary(..) = source.kind {
+            return Err(Diagnostic::syntax(
+                position,
+                "expected 'as' after the key being added",
+            ));
+        }
+        require_type(&source, Type::IntegerList)?;
+        let value = self.checked_operand(value, Type::Integer)?;
+        Ok((Value::Append { source, value }, Type::IntegerList))
+    }
+
+    fn list_removal(
+        &mut self,
+        source: Expression,
+        end: ListEnd,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let source = self.checked_operand(source, Type::IntegerList)?;
+        Ok((Value::RemoveEnd { source, end }, Type::IntegerList))
+    }
+
     fn checked_operand(
         &mut self,
         operand: Expression,
@@ -439,6 +486,11 @@ impl Validator {
                 let source = self.checked_operand(*source, Type::IntegerList)?;
                 (Value::ListItem { index, source }, Type::Integer)
             }
+            ExpressionKind::EndItem { end, source } => self.end_item(end, *source)?,
+            ExpressionKind::Append { source, value } => {
+                self.list_append(*source, *value, position)?
+            }
+            ExpressionKind::RemoveEnd { source, end } => self.list_removal(*source, end)?,
             ExpressionKind::Negate(value) => {
                 let value = self.expression(*value)?;
                 require_type(&value, Type::Integer)?;

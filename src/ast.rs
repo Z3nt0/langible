@@ -51,6 +51,12 @@ impl ValueType {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ListEnd {
+    First,
+    Last,
+}
+
 pub(crate) enum Update<T> {
     Add(Box<T>),
     Change(Box<T>),
@@ -138,6 +144,18 @@ pub(crate) enum ExpressionKind {
         index: Box<Expression>,
         source: Box<Expression>,
     },
+    EndItem {
+        end: ListEnd,
+        source: Box<Expression>,
+    },
+    Append {
+        source: Box<Expression>,
+        value: Box<Expression>,
+    },
+    RemoveEnd {
+        source: Box<Expression>,
+        end: ListEnd,
+    },
     EmptyDictionary(KeyType, ValueType),
     Dictionary(Vec<(Expression, Expression)>),
     Lookup {
@@ -220,9 +238,12 @@ impl Expression {
                 arguments: items, ..
             } => items.iter().map(|item| item.depth).max().unwrap_or(0) + 1,
             ExpressionKind::ListLength(value)
+            | ExpressionKind::EndItem { source: value, .. }
+            | ExpressionKind::RemoveEnd { source: value, .. }
             | ExpressionKind::Negate(value)
             | ExpressionKind::Not(value) => value.depth + 1,
             ExpressionKind::ListItem { index, source } => index.depth.max(source.depth) + 1,
+            ExpressionKind::Append { source, value } => source.depth.max(value.depth) + 1,
             ExpressionKind::Binary { left, right, .. } => left.depth.max(right.depth) + 1,
             ExpressionKind::Collection { source, stages, .. } => {
                 stages

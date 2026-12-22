@@ -1,13 +1,11 @@
 function visit_order(start: Integer, roads: Dictionary of Integer to List of Integer) returns Dictionary of Integer to Integer
     var visits = empty Dictionary of Integer to Integer
     var visit_count = 0
-    var stack = dictionary 1 to start end
-    var height = 1
+    var stack = [start]
 
-    while height > 0
-        let place = lookup height in stack otherwise start
-        set stack to stack removing height
-        set height to height - 1
+    while length of stack > 0
+        let place = last item in stack
+        set stack to stack removing last item
 
         if not (visits has key place)
             set visit_count to visit_count + 1
@@ -16,8 +14,7 @@ function visit_order(start: Integer, roads: Dictionary of Integer to List of Int
             let neighbors = lookup place in roads otherwise []
             var position = length of neighbors
             while position > 0
-                set height to height + 1
-                set stack to stack adding height as item at position position in neighbors
+                set stack to stack adding item at position position in neighbors
                 set position to position - 1
             end while
         end if

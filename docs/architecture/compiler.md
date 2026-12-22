@@ -60,6 +60,9 @@ copy only where a program cannot observe the difference:
 - `set d to d adding ...`, `changing`, or `removing` changes the stored dictionary
   directly. The key and value are evaluated first because both can read the old
   dictionary. An update from another binding, or a chain of updates, copies once.
+  [List updates](../specs/list-updates.md) work the same way: `set queue to queue
+  adding ...` evaluates the value, then pushes it onto the stored list, and
+  `removing first item` or `removing last item` removes in place.
 - `for each` borrows a named source unless the loop body, including nested blocks,
   updates that binding. In that case the loop keeps its own snapshot.
 - Returning a local list or dictionary moves it out of the function. Returning a
@@ -110,7 +113,11 @@ descent at that limit measured up to about 2 MiB of stack in debug builds and
 384 KiB in release, while the Windows main thread provides 1 MiB. The CLI therefore
 runs on a thread with a 16 MiB stack, so bounded input cannot overflow it in either
 profile. Library callers that pass maximally nested source must provide comparable
-stack.
+stack. The nesting tests call the library from the default test thread, whose stack
+is smaller. They overflow if a function that recurses once per level, such as the
+parser's `primary` or the validator's and generator's `expression`, gets a larger
+stack frame. Put new expression forms in their own functions rather than inline in
+those.
 
 Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)

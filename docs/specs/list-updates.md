@@ -1,7 +1,8 @@
 # Adding and removing list items
 
-Status: approved language contract, 2026-12-20. Not implemented. The creator
-approved the recommended option of each decision, D1 to D5.
+Status: implemented language contract, 2026-12-22. The creator approved the
+recommended option of each decision, D1 to D5, on 2026-12-20.
+`tests/list_updates.rs` encodes the acceptance cases below.
 
 This contract extends the [list-access contract](list-access.md). It lets a program
 add an item to the end of an integer list and remove the first or last item.
@@ -9,10 +10,11 @@ These three operations are enough for a queue and a stack.
 
 ## Problem
 
-Lists cannot change length. The [breadth-first](../../examples/breadth-first-search.ngbl)
-and [depth-first](../../examples/depth-first-search.ngbl) search examples keep
+Before this contract, lists could not change length. The
+[breadth-first](../../examples/breadth-first-search.ngbl) and
+[depth-first](../../examples/depth-first-search.ngbl) search examples kept
 waiting places in a `Dictionary of Integer to Integer` keyed by position, and
-track the front, back, or height in separate bindings. Most of each loop is that
+tracked the front, back, or height in separate bindings. Most of each loop was that
 bookkeeping, not the search itself.
 
 ## Proposal
@@ -115,25 +117,27 @@ A program that must handle an empty list checks `length of list > 0` first.
 
 ## Effect on the examples
 
-The breadth-first search loop would read:
+The breadth-first search loop now reads:
 
 ```text
 var queue = [start]
 while length of queue > 0
     let place = first item in queue
     set queue to queue removing first item
+    let next_step = (lookup place in steps otherwise 0) + 1
     for each neighbor in lookup place in roads otherwise []
         if not (steps has key neighbor)
-            set steps to steps adding neighbor as (lookup place in steps otherwise 0) + 1
+            set steps to steps adding neighbor as next_step
             set queue to queue adding neighbor
         end if
     end for
 end while
 ```
 
-The `front` and `back` bindings and the queue dictionary go away. The
-depth-first example changes the same way, using `last item in` and
-`removing last item`.
+The `front` and `back` bindings and the queue dictionary are gone. The
+[depth-first example](../../examples/depth-first-search.ngbl) changed the same
+way, using `last item in` and `removing last item`. Both print the same output
+as before.
 
 ## Acceptance cases
 
@@ -160,14 +164,15 @@ depth-first example changes the same way, using `last item in` and
 | Bindings named `first`, `last`, and `item` | Existing programs still work |
 | Breadth-first and depth-first examples rewritten with these forms | Same output as today |
 
-## Implementation impact
+## Implementation
 
-The parser's dictionary update rule requires `as` after `adding` and reads a key
-after `removing`. It would accept `adding value` without `as`, and recognize
-`first item` or `last item` after `removing`, leaving the choice of operation to
-the checker. `first item in` and `last item in` join `length of` among the
+The parser's update rule treats `adding value` without `as` as an append, and
+`first item` or `last item` after `removing` as a list removal. The checker
+then requires a list source, and reports a dictionary source as missing `as`
+or as the wrong type. `first item in` and `last item in` join `length of` among the
 primary expressions. Code generation adds checked helpers for the empty-list
-errors.
+errors. `set queue to queue adding ...` and `removing ...` change the stored
+list directly, as dictionary updates do.
 
 Removing the first item moves the remaining items in the current list
 representation. No performance claim is made. A different representation can

@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType, ListEnd,
     MAX_NESTING_DEPTH, Name, Parameter, Stage, Statement, Type, Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
@@ -562,7 +562,13 @@ impl Parser {
         let adding = self.at_word("adding");
         let removing = self.at_word("removing");
         let position = self.take()?.position;
+        if removing && let Some(end) = self.list_end() {
+            return self.list_removal(source, end, position);
+        }
         let key = Box::new(self.expression(1, nesting + 1)?);
+        if adding && !self.at_word("as") {
+            return list_append(source, key, position);
+        }
         let operation = if removing {
             Update::Remove
         } else if adding {
@@ -582,7 +588,53 @@ impl Parser {
         )
     }
 
+    fn list_removal(
+        &mut self,
+        source: Expression,
+        end: ListEnd,
+        position: Position,
+    ) -> Result<Expression, Diagnostic> {
+        self.take()?;
+        self.take()?;
+        Expression::new(
+            ExpressionKind::RemoveEnd {
+                source: Box::new(source),
+                end,
+            },
+            position,
+        )
+    }
+
+    fn end_item(&mut self, end: ListEnd, nesting: usize) -> Result<Expression, Diagnostic> {
+        let position = self.take()?.position;
+        self.take()?;
+        self.take()?;
+        let source = self.list_operand(nesting + 1)?;
+        Expression::new(
+            ExpressionKind::EndItem {
+                end,
+                source: Box::new(source),
+            },
+            position,
+        )
+    }
+
+    fn list_end(&self) -> Option<ListEnd> {
+        if self.words_at(0, &["first", "item"]) {
+            Some(ListEnd::First)
+        } else if self.words_at(0, &["last", "item"]) {
+            Some(ListEnd::Last)
+        } else {
+            None
+        }
+    }
+
     fn primary(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        if let Some(end) = self.list_end()
+            && self.words_at(2, &["in"])
+        {
+            return self.end_item(end, nesting);
+        }
         if self.words_at(0, &["length", "of"]) {
             let position = self.take()?.position;
             self.take()?;
@@ -1239,6 +1291,20 @@ impl Parser {
             )),
         }
     }
+}
+
+fn list_append(
+    source: Expression,
+    value: Box<Expression>,
+    position: Position,
+) -> Result<Expression, Diagnostic> {
+    Expression::new(
+        ExpressionKind::Append {
+            source: Box::new(source),
+            value,
+        },
+        position,
+    )
 }
 
 fn is_reserved(word: &str) -> bool {

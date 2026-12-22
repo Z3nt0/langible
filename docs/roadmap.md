@@ -16,8 +16,8 @@ resource lifetime, and the cost of operations.
   and mutable bindings, scoped conditionals and loops, typed value functions, and
   recursion. See the [language syntax](specs/language-syntax.md) and
   [functions and control-flow contract](specs/functions-and-control-flow.md).
-- Eager integer lists support two pipeline forms, length, and checked one-based
-  reads. Ordered dictionaries support updates, membership, lookup with a fallback,
+- Eager integer lists support two pipeline forms, length, checked one-based
+  reads, and [adding and removing items](specs/list-updates.md) at either end. Ordered dictionaries support updates, membership, lookup with a fallback,
   and iteration. The [scores example](../examples/collections.ngbl) prints
   `[96, 89]` as its first result. Runnable examples cover
   [linear search](../examples/linear-search.ngbl),

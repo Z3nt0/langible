@@ -44,6 +44,13 @@ before and after that change. The change was also checked once with 800 randomly
 generated programs, whose output, errors, and exit codes matched the previous
 compiler. That generator is not in the repository.
 
+`tests/list_updates.rs` covers the [list updates contract](../specs/list-updates.md):
+adding, removing either end, reading either end, empty-list runtime errors and
+their positions, snapshots, grouping, evaluation order, wrong types, mixed list
+and dictionary forms, and names such as `first` and `item`. Thirteen of its tests
+first failed because the parser required `as` after `adding` and stopped before
+`item`. The other two protect existing dictionary behavior and passed throughout.
+
 `tests/traversal.rs` runs the [breadth-first](../../examples/breadth-first-search.ngbl),
 [depth-first](../../examples/depth-first-search.ngbl), and
 [tree](../../examples/tree-traversal.ngbl) examples. It covers cycles, repeated
