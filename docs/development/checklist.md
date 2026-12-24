@@ -26,7 +26,8 @@ examples. Open items are candidates to consider as the language develops.
   item, under the [list updates contract](../specs/list-updates.md). The search
   examples use a list as their queue and stack.
 - [ ] Decide whether lists can hold text. Graph and tree nodes must be integers
-  because each node's neighbors are an integer list.
+  because each node's neighbors are an integer list. The approved
+  [text lists contract](../specs/text-lists.md) awaits implementation.
 
 ## Language and program structure
 
