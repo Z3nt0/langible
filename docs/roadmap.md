@@ -39,14 +39,17 @@ acceptance cases before implementation.
 The [score report](specs/score-report.md) is Langible's first application. It uses
 an ordered roster of integer scores, an editable cutoff, and a summary of the
 students who qualify. The example specifies the sample input, expected output,
-and a cutoff edit for a representative reader to try.
+and a cutoff edit for a representative reader to try. The
+[reader session guide](development/reader-session.md) sets out the tasks and
+reading questions.
 
 ## 2. Prepare a developer preview
 
 The [developer preview](development/developer-preview.md) installs from source with
 `cargo install` on Windows x64. The path from a fresh checkout to a native score
 report has been verified, including a common error. Installation on a machine
-without Rust or the C++ Build Tools is still untested.
+without Rust or the C++ Build Tools is still untested; the preview guide has
+[steps for that check](development/developer-preview.md#check-a-clean-machine).
 
 ## 3. Measure performance and assess platform support
 

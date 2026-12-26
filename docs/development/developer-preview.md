@@ -87,3 +87,25 @@ score-report changes copied in, was installed and used on Windows x64 with Rust
 This used a development machine that already had Rust and the Build Tools.
 Installing those tools on a clean machine, and the message for a missing linker,
 have not been tested. Other platforms have not been verified.
+
+## Check a clean machine
+
+Use a Windows x64 machine, or a new Windows user account, that has never had
+Rust or Visual Studio installed. Record each tool's version and anything that
+differs from these steps.
+
+1. Install Git.
+2. Install Rust 1.96 or later from the official Rust installer, choosing the
+   default MSVC toolchain. Record whether the installer offered to install the
+   Visual Studio prerequisites, and decline that offer for now.
+3. Follow [Install](#install). Then run `langible run examples/score-report.ngbl`
+   before the Build Tools are installed. Record the exact message. It should be
+   `native compilation failed`, or a message about the missing linker.
+4. Install Visual Studio C++ Build Tools with the C++ desktop workload, open a
+   new terminal, and run the score report again. It should print the output in
+   [the score report guide](../specs/score-report.md#sample-output).
+5. Run the cutoff edit and the error in [Read an error](#read-an-error), and
+   build and run the standalone program.
+
+Add the date, versions, and outcome to [What has been verified](#what-has-been-verified),
+and update the message table if step 3 printed something else.

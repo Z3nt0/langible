@@ -53,7 +53,8 @@ examples. Open items are candidates to consider as the language develops.
 - [x] Compare runtime and compilation time with equivalent Rust in the
   [performance baseline](performance.md).
 - [ ] Try the developer preview on a Windows machine without Rust or the C++
-  Build Tools.
+  Build Tools, following the [clean-machine steps](developer-preview.md#check-a-clean-machine).
+- [ ] Run the [reader session](reader-session.md) with representative readers.
 
 See the [roadmap](../roadmap.md) for milestone order, performance measurement,
 and platform support.
