@@ -17,14 +17,17 @@ resource lifetime, and the cost of operations.
   recursion. See the [language syntax](specs/language-syntax.md) and
   [functions and control-flow contract](specs/functions-and-control-flow.md).
 - Eager integer lists support two pipeline forms, length, checked one-based
-  reads, and [adding and removing items](specs/list-updates.md) at either end. Ordered dictionaries support updates, membership, lookup with a fallback,
+  reads, and [adding and removing items](specs/list-updates.md) at either end.
+  [Lists of text](specs/text-lists.md) support the same operations except
+  pipelines. Ordered dictionaries support updates, membership, lookup with a fallback,
   and iteration. The [scores example](../examples/collections.ngbl) prints
   `[96, 89]` as its first result. Runnable examples cover
   [linear search](../examples/linear-search.ngbl),
   [frequency counting](../examples/frequency-counting.ngbl),
   [binary search](../examples/binary-search.ngbl),
   [breadth-first](../examples/breadth-first-search.ngbl) and
-  [depth-first](../examples/depth-first-search.ngbl) graph search, and
+  [depth-first](../examples/depth-first-search.ngbl) graph search,
+  [routes between named places](../examples/named-routes.ngbl), and
   [tree traversal](../examples/tree-traversal.ngbl). See the
   [capability checklist](development/checklist.md) for further details.
 

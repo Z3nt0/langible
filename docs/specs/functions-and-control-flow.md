@@ -11,7 +11,8 @@ and output outside functions. The rules below define this implementation slice.
 
 Use case-sensitive `Integer`, `Text`, `Boolean`, and `List of Integer` in source
 annotations. Lowercase words in prose describe those types rather than providing
-alternative source spellings. `List<Integer>` is not supported syntax. Other list
+alternative source spellings. `List<Integer>` is not supported syntax. The
+[text lists contract](text-lists.md) adds `List of Text`. Other list
 element types, nested lists, and user-defined types remain outside this slice.
 
 Function parameters and value results require annotations. Local and top-level

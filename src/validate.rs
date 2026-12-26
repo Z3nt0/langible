@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType, ListEnd,
-    Name, Stage, Statement, Update, ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, ItemType, KeyType,
+    ListEnd, Name, Stage, Statement, Update, ValueType,
 };
 use crate::{Diagnostic, Position};
 
@@ -151,6 +151,18 @@ struct Validator {
 }
 
 fn require_type(value: &TypedExpression, expected: Type) -> Result<(), Diagnostic> {
+    if expected == Type::List(ItemType::Text)
+        && matches!(&value.value, Value::List(items) if items.is_empty())
+        && value.kind != expected
+    {
+        return Err(Diagnostic::syntax(
+            value.position,
+            format!(
+                "expected text list, found {}; write 'empty List of Text' for an empty text list",
+                value.kind.label()
+            ),
+        ));
+    }
     if value.kind != expected {
         return Err(Diagnostic::TypeMismatch {
             position: value.position,
@@ -159,6 +171,19 @@ fn require_type(value: &TypedExpression, expected: Type) -> Result<(), Diagnosti
         });
     }
     Ok(())
+}
+
+fn list_item_type(source: &TypedExpression) -> Result<ItemType, Diagnostic> {
+    match source.kind {
+        Type::List(item) => Ok(item),
+        Type::Text | Type::Integer | Type::Boolean | Type::Dictionary(..) => {
+            Err(Diagnostic::TypeMismatch {
+                position: source.position,
+                expected: Type::List(ItemType::Integer).label(),
+                found: source.kind.label(),
+            })
+        }
+    }
 }
 
 fn dictionary_types(source: &TypedExpression) -> Result<(Type, Type), Diagnostic> {
@@ -315,7 +340,7 @@ impl Validator {
         let key_type = match key.kind {
             Type::Text => KeyType::Text,
             Type::Integer => KeyType::Integer,
-            Type::IntegerList | Type::Boolean | Type::Dictionary(..) => {
+            Type::List(_) | Type::Boolean | Type::Dictionary(..) => {
                 return Err(Diagnostic::syntax(
                     key.position,
                     "dictionary keys must be Text or Integer",
@@ -327,7 +352,7 @@ impl Validator {
             Type::Text => ValueType::Text,
             Type::Integer => ValueType::Integer,
             Type::Boolean => ValueType::Boolean,
-            Type::IntegerList => ValueType::IntegerList,
+            Type::List(item) => ValueType::List(item),
             Type::Dictionary(..) => {
                 return Err(Diagnostic::syntax(
                     value.position,
@@ -396,9 +421,47 @@ impl Validator {
         ))
     }
 
+    fn list_operand(
+        &mut self,
+        source: Expression,
+    ) -> Result<(Box<TypedExpression>, ItemType), Diagnostic> {
+        let source = self.expression(source)?;
+        let item = list_item_type(&source)?;
+        Ok((Box::new(source), item))
+    }
+
+    fn list(&mut self, items: Vec<Expression>) -> Result<(Value, Type), Diagnostic> {
+        let mut values = Vec::with_capacity(items.len());
+        let mut item_type = ItemType::Integer;
+        for (index, item) in items.into_iter().enumerate() {
+            let value = self.expression(item)?;
+            if index == 0 && value.kind == Type::Text {
+                item_type = ItemType::Text;
+            }
+            require_type(&value, item_type.kind())?;
+            values.push(value);
+        }
+        Ok((Value::List(values), Type::List(item_type)))
+    }
+
+    fn list_length(&mut self, source: Expression) -> Result<(Value, Type), Diagnostic> {
+        let (source, _) = self.list_operand(source)?;
+        Ok((Value::ListLength(source), Type::Integer))
+    }
+
+    fn list_item(
+        &mut self,
+        index: Expression,
+        source: Expression,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let index = self.checked_operand(index, Type::Integer)?;
+        let (source, item) = self.list_operand(source)?;
+        Ok((Value::ListItem { index, source }, item.kind()))
+    }
+
     fn end_item(&mut self, end: ListEnd, source: Expression) -> Result<(Value, Type), Diagnostic> {
-        let source = self.checked_operand(source, Type::IntegerList)?;
-        Ok((Value::EndItem { end, source }, Type::Integer))
+        let (source, item) = self.list_operand(source)?;
+        Ok((Value::EndItem { end, source }, item.kind()))
     }
 
     fn list_append(
@@ -414,9 +477,10 @@ impl Validator {
                 "expected 'as' after the key being added",
             ));
         }
-        require_type(&source, Type::IntegerList)?;
-        let value = self.checked_operand(value, Type::Integer)?;
-        Ok((Value::Append { source, value }, Type::IntegerList))
+        let item = list_item_type(&source)?;
+        let kind = source.kind;
+        let value = self.checked_operand(value, item.kind())?;
+        Ok((Value::Append { source, value }, kind))
     }
 
     fn list_removal(
@@ -424,8 +488,9 @@ impl Validator {
         source: Expression,
         end: ListEnd,
     ) -> Result<(Value, Type), Diagnostic> {
-        let source = self.checked_operand(source, Type::IntegerList)?;
-        Ok((Value::RemoveEnd { source, end }, Type::IntegerList))
+        let (source, _) = self.list_operand(source)?;
+        let kind = source.kind;
+        Ok((Value::RemoveEnd { source, end }, kind))
     }
 
     fn checked_operand(
@@ -444,6 +509,7 @@ impl Validator {
             ExpressionKind::Text(text) => (Value::Text(text), Type::Text),
             ExpressionKind::Integer(number) => (Value::Integer(number), Type::Integer),
             ExpressionKind::Boolean(value) => (Value::Boolean(value), Type::Boolean),
+            ExpressionKind::EmptyList(item) => (Value::List(Vec::new()), Type::List(item)),
             ExpressionKind::EmptyDictionary(key, value) => {
                 (Value::Dictionary(Vec::new()), Type::Dictionary(key, value))
             }
@@ -468,24 +534,9 @@ impl Validator {
                 let binding = self.lookup(&name)?;
                 (Value::Binding(binding.id), binding.kind)
             }
-            ExpressionKind::List(items) => {
-                let mut values = Vec::with_capacity(items.len());
-                for item in items {
-                    let value = self.expression(item)?;
-                    require_type(&value, Type::Integer)?;
-                    values.push(value);
-                }
-                (Value::List(values), Type::IntegerList)
-            }
-            ExpressionKind::ListLength(source) => (
-                Value::ListLength(self.checked_operand(*source, Type::IntegerList)?),
-                Type::Integer,
-            ),
-            ExpressionKind::ListItem { index, source } => {
-                let index = self.checked_operand(*index, Type::Integer)?;
-                let source = self.checked_operand(*source, Type::IntegerList)?;
-                (Value::ListItem { index, source }, Type::Integer)
-            }
+            ExpressionKind::List(items) => self.list(items)?,
+            ExpressionKind::ListLength(source) => self.list_length(*source)?,
+            ExpressionKind::ListItem { index, source } => self.list_item(*index, *source)?,
             ExpressionKind::EndItem { end, source } => self.end_item(end, *source)?,
             ExpressionKind::Append { source, value } => {
                 self.list_append(*source, *value, position)?
@@ -582,7 +633,7 @@ impl Validator {
         stages: Vec<Stage>,
     ) -> Result<(Value, Type), Diagnostic> {
         let source = self.expression(source)?;
-        require_type(&source, Type::IntegerList)?;
+        require_type(&source, Type::List(ItemType::Integer))?;
         self.require_available(&item)?;
         let id = self.allocate_id();
         let item_binding = Binding {
@@ -619,7 +670,7 @@ impl Validator {
                 source: Box::new(source),
                 stages: typed_stages,
             },
-            Type::IntegerList,
+            Type::List(ItemType::Integer),
         ))
     }
 
@@ -705,8 +756,11 @@ impl Validator {
                             Some(this.declare(value, BindingKind::Fixed, value_type)?),
                         )
                     } else {
-                        require_type(&source, Type::IntegerList)?;
-                        (this.declare(item, BindingKind::Fixed, Type::Integer)?, None)
+                        let item_type = list_item_type(&source)?;
+                        (
+                            this.declare(item, BindingKind::Fixed, item_type.kind())?,
+                            None,
+                        )
                     };
                     Ok(ValidatedStatement::ForEach {
                         item,

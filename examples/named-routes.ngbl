@@ -1,0 +1,29 @@
+function steps_from(start: Text, roads: Dictionary of Text to List of Text) returns Dictionary of Text to Integer
+    var steps = dictionary start to 0 end
+    var queue = [start]
+
+    while length of queue > 0
+        let place = first item in queue
+        set queue to queue removing first item
+
+        let next_step = (lookup place in steps otherwise 0) + 1
+        for each neighbor in lookup place in roads otherwise empty List of Text
+            if not (steps has key neighbor)
+                set steps to steps adding neighbor as next_step
+                set queue to queue adding neighbor
+            end if
+        end for
+    end while
+
+    return steps
+end function
+
+let roads = dictionary
+    "Harbor" to ["Market", "Mill"]
+    "Market" to ["Harbor", "Quarry"]
+    "Mill" to ["Harbor", "Quarry"]
+    "Quarry" to ["Market", "Mill", "Tower"]
+    "Tower" to ["Quarry"]
+    "Lighthouse" to empty List of Text
+end dictionary
+show steps_from("Harbor", roads)

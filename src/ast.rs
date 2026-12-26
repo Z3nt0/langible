@@ -13,8 +13,23 @@ pub(crate) enum Type {
     Text,
     Integer,
     Boolean,
-    IntegerList,
+    List(ItemType),
     Dictionary(KeyType, ValueType),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum ItemType {
+    Integer,
+    Text,
+}
+
+impl ItemType {
+    pub fn kind(self) -> Type {
+        match self {
+            Self::Integer => Type::Integer,
+            Self::Text => Type::Text,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -37,7 +52,7 @@ pub(crate) enum ValueType {
     Text,
     Integer,
     Boolean,
-    IntegerList,
+    List(ItemType),
 }
 
 impl ValueType {
@@ -46,7 +61,7 @@ impl ValueType {
             Self::Text => Type::Text,
             Self::Integer => Type::Integer,
             Self::Boolean => Type::Boolean,
-            Self::IntegerList => Type::IntegerList,
+            Self::List(item) => Type::List(item),
         }
     }
 }
@@ -69,23 +84,22 @@ impl Type {
             Self::Text => "text",
             Self::Integer => "integer",
             Self::Boolean => "boolean",
-            Self::IntegerList => "integer list",
-            Self::Dictionary(KeyType::Text, ValueType::Text) => "Dictionary of Text to Text",
-            Self::Dictionary(KeyType::Text, ValueType::Integer) => "Dictionary of Text to Integer",
-            Self::Dictionary(KeyType::Text, ValueType::Boolean) => "Dictionary of Text to Boolean",
-            Self::Dictionary(KeyType::Text, ValueType::IntegerList) => {
-                "Dictionary of Text to List of Integer"
-            }
-            Self::Dictionary(KeyType::Integer, ValueType::Text) => "Dictionary of Integer to Text",
-            Self::Dictionary(KeyType::Integer, ValueType::Integer) => {
-                "Dictionary of Integer to Integer"
-            }
-            Self::Dictionary(KeyType::Integer, ValueType::Boolean) => {
-                "Dictionary of Integer to Boolean"
-            }
-            Self::Dictionary(KeyType::Integer, ValueType::IntegerList) => {
-                "Dictionary of Integer to List of Integer"
-            }
+            Self::List(ItemType::Integer) => "integer list",
+            Self::List(ItemType::Text) => "text list",
+            Self::Dictionary(KeyType::Text, value) => match value {
+                ValueType::Text => "Dictionary of Text to Text",
+                ValueType::Integer => "Dictionary of Text to Integer",
+                ValueType::Boolean => "Dictionary of Text to Boolean",
+                ValueType::List(ItemType::Integer) => "Dictionary of Text to List of Integer",
+                ValueType::List(ItemType::Text) => "Dictionary of Text to List of Text",
+            },
+            Self::Dictionary(KeyType::Integer, value) => match value {
+                ValueType::Text => "Dictionary of Integer to Text",
+                ValueType::Integer => "Dictionary of Integer to Integer",
+                ValueType::Boolean => "Dictionary of Integer to Boolean",
+                ValueType::List(ItemType::Integer) => "Dictionary of Integer to List of Integer",
+                ValueType::List(ItemType::Text) => "Dictionary of Integer to List of Text",
+            },
         }
     }
 
@@ -94,7 +108,7 @@ impl Type {
             Self::Text => "&'static str".into(),
             Self::Integer => "i64".into(),
             Self::Boolean => "bool".into(),
-            Self::IntegerList => "Vec<i64>".into(),
+            Self::List(item) => format!("Vec<{}>", item.kind().rust_type()),
             Self::Dictionary(key, value) => format!(
                 "Vec<({}, {})>",
                 key.kind().rust_type(),
@@ -156,6 +170,7 @@ pub(crate) enum ExpressionKind {
         source: Box<Expression>,
         end: ListEnd,
     },
+    EmptyList(ItemType),
     EmptyDictionary(KeyType, ValueType),
     Dictionary(Vec<(Expression, Expression)>),
     Lookup {
@@ -203,7 +218,8 @@ pub(crate) enum Stage {
 impl Expression {
     pub fn new(kind: ExpressionKind, position: Position) -> Result<Self, Diagnostic> {
         let depth = match &kind {
-            ExpressionKind::EmptyDictionary(..)
+            ExpressionKind::EmptyList(_)
+            | ExpressionKind::EmptyDictionary(..)
             | ExpressionKind::Text(_)
             | ExpressionKind::Integer(_)
             | ExpressionKind::Boolean(_)

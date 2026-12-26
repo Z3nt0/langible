@@ -25,9 +25,9 @@ examples. Open items are candidates to consider as the language develops.
 - [x] Add an item to the end of a list, and read or remove its first or last
   item, under the [list updates contract](../specs/list-updates.md). The search
   examples use a list as their queue and stack.
-- [ ] Decide whether lists can hold text. Graph and tree nodes must be integers
-  because each node's neighbors are an integer list. The approved
-  [text lists contract](../specs/text-lists.md) awaits implementation.
+- [x] Hold text in lists under the [text lists contract](../specs/text-lists.md).
+  The [named routes example](../../examples/named-routes.ngbl) searches a graph
+  of named places.
 
 ## Language and program structure
 

@@ -359,8 +359,8 @@ fn rejects_invalid_signatures_calls_and_function_name_collisions() {
             "expected 'of'",
         ),
         (
-            "function f(n: List of Text) returns Integer\n return 1\nend function",
-            "expected 'Integer'",
+            "function f(n: List of Boolean) returns Integer\n return 1\nend function",
+            "expected 'Integer' or 'Text'",
         ),
         (
             "function f(a: Integer, a: Integer) returns Integer\n return a\nend function",

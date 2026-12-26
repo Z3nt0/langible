@@ -37,18 +37,11 @@ fn _ngbl_remainder(left: i64, right: i64, line: usize, column: usize) -> Result<
     _ngbl_checked(left.checked_rem(right), line, column)
 }
 
-fn _ngbl_show_list(output: &mut impl Write, values: &[i64]) -> io::Result<()> {
-    write!(output, "[")?;
-    for (index, value) in values.iter().enumerate() {
-        if index != 0 {
-            write!(output, ", ")?;
-        }
-        write!(output, "{value}")?;
-    }
-    writeln!(output, "]")
+fn _ngbl_show_list<T: _NgblField>(output: &mut impl Write, values: &[T]) -> io::Result<()> {
+    writeln!(output, "{}", values.field())
 }
 
-fn _ngbl_list_item(position: i64, values: &[i64], line: usize, column: usize) -> Result<i64, _NgblError> {
+fn _ngbl_list_item<T: Copy>(position: i64, values: &[T], line: usize, column: usize) -> Result<T, _NgblError> {
     position.checked_sub(1)
         .and_then(|offset| usize::try_from(offset).ok())
         .and_then(|offset| values.get(offset))
@@ -57,13 +50,13 @@ fn _ngbl_list_item(position: i64, values: &[i64], line: usize, column: usize) ->
             format!("position {position} is out of range for a list of length {}", values.len())))
 }
 
-fn _ngbl_end_item(values: &[i64], first: bool, line: usize, column: usize) -> Result<i64, _NgblError> {
+fn _ngbl_end_item<T: Copy>(values: &[T], first: bool, line: usize, column: usize) -> Result<T, _NgblError> {
     let item = if first { values.first() } else { values.last() };
     item.copied().ok_or_else(|| _ngbl_error(line, column,
         format!("cannot read the {} item of an empty list", _ngbl_end(first))))
 }
 
-fn _ngbl_remove_end(values: &mut Vec<i64>, first: bool, line: usize, column: usize) -> Result<(), _NgblError> {
+fn _ngbl_remove_end<T>(values: &mut Vec<T>, first: bool, line: usize, column: usize) -> Result<(), _NgblError> {
     if values.is_empty() {
         return Err(_ngbl_error(line, column,
             format!("cannot remove the {} item of an empty list", _ngbl_end(first))));
@@ -110,10 +103,16 @@ impl _NgblField for bool {
     fn field(&self) -> String { self.to_string() }
 }
 
-impl _NgblField for Vec<i64> {
+impl<T: _NgblField> _NgblField for [T] {
     fn field(&self) -> String {
-        let items: Vec<_> = self.iter().map(i64::to_string).collect();
+        let items: Vec<_> = self.iter().map(_NgblField::field).collect();
         format!("[{}]", items.join(", "))
+    }
+}
+
+impl<T: _NgblField> _NgblField for Vec<T> {
+    fn field(&self) -> String {
+        self.as_slice().field()
     }
 }
 
@@ -207,7 +206,7 @@ fn expression(value: &TypedExpression) -> String {
         }
         Value::List(items) => {
             if items.is_empty() {
-                String::from("Vec::<i64>::new()")
+                format!("Vec::<{}>::new()", item_rust_type(value.kind))
             } else {
                 let items: Vec<_> = items.iter().map(expression).collect();
                 format!("vec![{}]", items.join(", "))
@@ -226,7 +225,7 @@ fn expression(value: &TypedExpression) -> String {
         Value::Append {
             source,
             value: item,
-        } => list_append(source, item),
+        } => list_append(value.kind, source, item),
         Value::RemoveEnd { source, end } => list_removal(source, *end, line, column),
         Value::Dictionary(entries) => {
             let mut rust = format!(
@@ -343,20 +342,32 @@ fn end_item(end: ListEnd, source: &TypedExpression, line: usize, column: usize) 
     )
 }
 
-fn list_append(source: &TypedExpression, item: &TypedExpression) -> String {
+fn list_append(kind: Type, source: &TypedExpression, item: &TypedExpression) -> String {
     format!(
-        "{{\nlet mut _items: Vec<i64> = {};\nlet _value: i64 = {};\n_items.push(_value);\n_items\n}}",
+        "{{\nlet mut _items: {} = {};\nlet _value: {} = {};\n_items.push(_value);\n_items\n}}",
+        kind.rust_type(),
         expression(source),
+        item.kind.rust_type(),
         expression(item)
     )
 }
 
 fn list_removal(source: &TypedExpression, end: ListEnd, line: usize, column: usize) -> String {
     format!(
-        "{{\nlet mut _items: Vec<i64> = {};\n_ngbl_remove_end(&mut _items, {}, {line}, {column})?;\n_items\n}}",
+        "{{\nlet mut _items: {} = {};\n_ngbl_remove_end(&mut _items, {}, {line}, {column})?;\n_items\n}}",
+        source.kind.rust_type(),
         expression(source),
         is_first(end)
     )
+}
+
+fn item_rust_type(kind: Type) -> String {
+    match kind {
+        Type::List(item) => item.kind().rust_type(),
+        Type::Text | Type::Integer | Type::Boolean | Type::Dictionary(..) => {
+            unreachable!("list literals always have a list type")
+        }
+    }
 }
 
 fn is_first(end: ListEnd) -> bool {
@@ -364,7 +375,7 @@ fn is_first(end: ListEnd) -> bool {
 }
 
 fn is_collection(kind: Type) -> bool {
-    matches!(kind, Type::IntegerList | Type::Dictionary(..))
+    matches!(kind, Type::List(_) | Type::Dictionary(..))
 }
 
 fn update_operation(operation: &Update<TypedExpression>) -> String {
@@ -468,7 +479,8 @@ fn update_in_place(target: BindingId, value: &TypedExpression) -> Option<String>
             update_operation(operation)
         )),
         Value::Append { value: item, .. } => Some(format!(
-            "{{\nlet _value: i64 = {};\n_binding_{id}.push(_value);\n}}\n",
+            "{{\nlet _value: {} = {};\n_binding_{id}.push(_value);\n}}\n",
+            item.kind.rust_type(),
             expression(item)
         )),
         Value::RemoveEnd { end, .. } => Some(format!(
@@ -527,7 +539,7 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                     Type::Text | Type::Integer | Type::Boolean => {
                         format!("writeln!(_output, \"{{}}\", {})", expression(value))
                     }
-                    Type::IntegerList => {
+                    Type::List(_) => {
                         format!("_ngbl_show_list(_output, {})", reference(value))
                     }
                     Type::Dictionary(..) => {

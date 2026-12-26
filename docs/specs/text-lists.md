@@ -1,7 +1,8 @@
 # Lists of text
 
-Status: approved language contract, 2026-12-24. Not implemented. The creator
-approved the recommended option of each decision, D1 to D5.
+Status: implemented language contract, 2026-12-26. The creator approved the
+recommended option of each decision, D1 to D5, on 2026-12-24.
+`tests/text_lists.rs` encodes the acceptance cases below.
 
 This contract extends the [integer-list contract](numbers-and-collections.md#integer-lists),
 the [list-access contract](list-access.md), and the
@@ -10,10 +11,11 @@ can name the things they track instead of numbering them.
 
 ## Problem
 
-Lists hold integers only. A graph or tree whose nodes have names must number
-them, because each node's neighbors are a `List of Integer`. The
+Before this contract, lists held integers only. A graph or tree whose nodes had
+names had to number them, because each node's neighbors were a
+`List of Integer`. The
 [breadth-first search example](../../examples/breadth-first-search.ngbl) uses
-places `1` to `6` and a reader must keep a separate key to know which is which.
+places `1` to `6`, and a reader must keep a separate key to know which is which.
 The same limit blocks `keys of` and `values of` on text-keyed dictionaries,
 which the [dictionary contract](dictionaries.md#out-of-scope) defers.
 
@@ -71,6 +73,9 @@ This prints `[]`.
 - Lists of text are values, under the same snapshot rules as integer lists.
 - Every runtime error keeps its current text. Position errors still name the
   position and length, and empty-list errors still name the operation.
+- `empty List of Integer` and `empty List of Text` count as list literals, so
+  `length of`, `item at position ... in`, `first item in`, and `last item in`
+  take them directly.
 - `List` and `empty` stay contextual, as they are today.
 
 ## Decisions
@@ -166,14 +171,21 @@ The checker's single integer-list type becomes a list type with an element
 type. Each list operation checks the source is a list, then uses its element
 type for reads, appends, and loop names. The parser accepts `List of Text` in
 type positions and `empty List of Text` and `empty List of Integer` as
-expressions. Code generation emits `Vec<String>` for text lists, clones text
-items it reads from a borrowed list, and quotes items when it shows a list.
+expressions. Text values are static string slices in generated Rust, so a text
+list is a `Vec<&'static str>` and reads copy items as integer lists do. The
+generated list helpers are generic over the item type, and showing a list
+quotes text items with the dictionary display rules.
 
 New list expressions keep to their own checker and generator functions, as the
 [compiler architecture](../architecture/compiler.md) requires for recursive
 stages.
 
 No performance claim is made for text lists.
+
+`tests/functions_control_flow.rs` previously rejected `List of Text` in a
+signature. This approved feature supersedes that case, which now rejects
+`List of Boolean`, a list type that stays unsupported. This is a specification
+change, not a relaxation to hide an implementation failure.
 
 ## Out of scope
 

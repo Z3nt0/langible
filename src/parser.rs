@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, KeyType, ListEnd,
-    MAX_NESTING_DEPTH, Name, Parameter, Stage, Statement, Type, Update, ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, ItemType, KeyType,
+    ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Stage, Statement, Type, Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -242,24 +242,36 @@ impl Parser {
             Some("Integer") => ValueType::Integer,
             Some("Text") => ValueType::Text,
             Some("Boolean") => ValueType::Boolean,
-            Some("List") => {
-                self.take()?;
-                self.require_word("of", "expected 'of' after 'List'; write 'List of Integer'")?;
-                self.require_word(
-                    "Integer",
-                    "expected 'Integer' after 'List of'; other list element types are not supported",
-                )?;
-                return Ok(ValueType::IntegerList);
-            }
+            Some("List") => return Ok(ValueType::List(self.list_type()?)),
             _ => {
                 return Err(Diagnostic::syntax(
                     position,
-                    "expected a type: Integer, Text, Boolean, or List of Integer",
+                    "expected a type: Integer, Text, Boolean, List of Integer, or List of Text",
                 ));
             }
         };
         self.take()?;
         Ok(kind)
+    }
+
+    fn list_type(&mut self) -> Result<ItemType, Diagnostic> {
+        self.require_word("List", "expected 'List'")?;
+        self.require_word(
+            "of",
+            "expected 'of' after 'List'; write 'List of Integer' or 'List of Text'",
+        )?;
+        let item = match self.front_word() {
+            Some("Integer") => ItemType::Integer,
+            Some("Text") => ItemType::Text,
+            _ => {
+                return Err(Diagnostic::syntax(
+                    self.position(),
+                    "expected 'Integer' or 'Text' after 'List of'; other list item types are not supported",
+                ));
+            }
+        };
+        self.take()?;
+        Ok(item)
     }
 
     fn close(&mut self, kind: BlockKind, opening: Position) -> Result<(), Diagnostic> {
@@ -647,6 +659,9 @@ impl Parser {
         if self.at_word("dictionary") && self.starts_key_form("to", true) {
             return self.dictionary(nesting);
         }
+        if self.starts_empty_list() {
+            return self.empty_list();
+        }
         if self.at_word("empty") && self.next_word("Dictionary") {
             let position = self.take()?.position;
             let (key, value) = self.dictionary_type()?;
@@ -661,10 +676,23 @@ impl Parser {
         self.atom(nesting)
     }
 
+    fn starts_empty_list(&self) -> bool {
+        self.words_at(0, &["empty", "List", "of"])
+    }
+
+    fn empty_list(&mut self) -> Result<Expression, Diagnostic> {
+        let position = self.take()?.position;
+        let item = self.list_type()?;
+        Expression::new(ExpressionKind::EmptyList(item), position)
+    }
+
     fn list_operand(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
         self.require_expression_depth(nesting)?;
         if self.at_symbol(Symbol::OpenBracket) || self.at_symbol(Symbol::OpenParen) {
             return self.atom(nesting);
+        }
+        if self.starts_empty_list() {
+            return self.empty_list();
         }
         if self.front_word().is_none_or(is_reserved) {
             return Err(Diagnostic::syntax(

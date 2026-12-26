@@ -15,7 +15,7 @@
 - Preserve selected syntax conventions and the Rust-generation backend. Agree on
   new language contracts before expanding the compiler; mark unresolved features
   as draft. The compiler supports text, checked 64-bit integers, comparisons, Booleans,
-  eager integer lists, ordered dictionaries, typed value functions,
+  eager integer and text lists, ordered dictionaries, typed value functions,
   and `if`/`else if`/`else`, `while`, and `for each` blocks;
   broader language features remain unimplemented.
 - Use UTF-8 text and LF line endings for `.ngbl` files. Do not assume an existing

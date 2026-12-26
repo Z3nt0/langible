@@ -73,8 +73,11 @@ pipeline, still copy.
 
 Arithmetic lowers to checked integer methods, with explicit zero checks for division
 and remainder. Failure helpers return source-positioned errors through generated
-code rather than panicking. Integer list display uses explicit separators, not Rust
-debug formatting. These decisions implement the
+code rather than panicking. List display uses explicit separators, not Rust
+debug formatting. A [text list](../specs/text-lists.md) is a
+`Vec<&'static str>`, because text values are static string slices, and the list
+helpers are generic over the item type. Text items display with quotes and
+escapes, as in dictionaries. These decisions implement the
 [numeric/list contract](../specs/numbers-and-collections.md).
 
 Each query source is evaluated once. Eager stages use separate loops or a stable

@@ -107,7 +107,8 @@ Eager integer lists support `keep where`, `transform each`, `take`, and
 `sort ascending`, with `end` closing each pipeline. Inputs and duplicates are
 preserved unless a stage explicitly removes occurrences. A list can
 [add an item](docs/specs/list-updates.md) at the end and read or remove its
-first or last item.
+first or last item. Lists can also [hold text](docs/specs/text-lists.md), such as
+place names in a graph.
 
 `true`/`false` with short-circuit `and`, `or`, and `not`; `if`/`else if`/`else`, `while`, and
 `for each` blocks with lexical scopes; and typed value functions with checked returns,

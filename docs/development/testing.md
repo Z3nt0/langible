@@ -51,6 +51,16 @@ and dictionary forms, and names such as `first` and `item`. Thirteen of its test
 first failed because the parser required `as` after `adding` and stopped before
 `item`. The other two protect existing dictionary behavior and passed throughout.
 
+`tests/text_lists.rs` covers the [text lists contract](../specs/text-lists.md):
+display with quotes and escapes, typed empty lists, reads, updates, loops,
+snapshots, runtime errors, function and dictionary boundaries, wrong and mixed
+types, the `empty List of Text` suggestion, pipelines, and unsupported item
+types. It also runs the [named routes](../../examples/named-routes.ngbl)
+example. Twenty of its tests first failed because the compiler rejected text
+items, `empty List of ...`, and `List of Text`, or because the example did not
+exist yet. The other one protects `List`, `empty`, and `Text` as names and passed
+throughout.
+
 `tests/traversal.rs` runs the [breadth-first](../../examples/breadth-first-search.ngbl),
 [depth-first](../../examples/depth-first-search.ngbl), and
 [tree](../../examples/tree-traversal.ngbl) examples. It covers cycles, repeated
