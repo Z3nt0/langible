@@ -37,7 +37,7 @@ This prints `Ana`, `3`, then `Ana`, `Ben`, and `Cai` on separate lines, then
 let roads = dictionary
     "Harbor" to ["Market", "Mill"]
     "Market" to ["Harbor"]
-    "Mill" to []
+    "Mill" to empty List of Text
 end dictionary
 show lookup "Quarry" in roads otherwise empty List of Text
 ```
