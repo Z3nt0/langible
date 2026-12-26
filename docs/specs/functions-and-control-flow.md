@@ -197,7 +197,10 @@ when blocks of the two spellings are nested. The existing rules for scope,
 return coverage, update permissions, and function effects apply.
 
 `is equal to`, `is less than`, and `is at most` are integer comparisons
-equivalent to `==`, `<`, and `<=`. They have the same precedence, grouping,
+equivalent to `==`, `<`, and `<=`. The [plain wording contract](plain-wording.md)
+replaces `==` with `is`, adds `is not`, `is not equal to`, `is greater than`,
+`is at least`, and a `Repeat N times:` loop, and lets equality compare text and
+Booleans. They have the same precedence, grouping,
 and operand rules in either spelling of a statement. The words in these
 phrases remain available as names.
 

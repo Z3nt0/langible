@@ -111,7 +111,9 @@ Short-circuit behavior and its tests are unchanged.
 
 ## Further candidates
 
-These are not proposed here. Each needs its own decision:
+These are not proposed here. Each needs its own decision. The
+[plain wording contract](plain-wording.md) has since adopted `is` and `is not`
+and `repeat N times`, and kept `while` pending a reader session.
 
 - **`is` and `is not` for equality.** In one writing task, almost no novices used
   `==` correctly, and non-programmers preferred `is`. `set ... to` already removes

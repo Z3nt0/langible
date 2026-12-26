@@ -203,7 +203,7 @@ fn rejects_invalid_types_scopes_and_syntax_before_codegen() {
         "show d changing 1 to 3",
         "show d adding true as true",
         "show d removing \"a\"",
-        "show d == d",
+        "show d is d",
         "set d to d removing 1",
         "var copy = d\nset copy to dictionary 1 to 2 end",
         "for each k in d\nend",
@@ -297,7 +297,7 @@ fn loops_keep_their_snapshot_when_a_nested_block_updates_the_source() {
         r#"var scores = dictionary "Ana" to 1, "Ben" to 2 end
 for each name, score in scores
     for each other, points in scores
-        if score == points
+        if score is points
             set scores to scores changing name to score * 10
         end if
     end for
@@ -341,14 +341,14 @@ function own_list(values: List of Integer) returns List of Integer
         keep where value > 1
     end from
     for each value in kept
-        if value == 3
+        if value is 3
             return kept
         end if
     end for
     return values
 end function
 function count_down(values: List of Integer, rounds: Integer) returns Integer
-    if rounds == 0
+    if rounds is 0
         return length of values
     end if
     return count_down(values, rounds - 1) + length of values

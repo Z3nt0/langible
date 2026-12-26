@@ -104,6 +104,10 @@ pub(crate) enum ValidatedStatement {
         condition: TypedExpression,
         body: Vec<ValidatedStatement>,
     },
+    Repeat {
+        count: TypedExpression,
+        body: Vec<ValidatedStatement>,
+    },
     ForEach {
         item: BindingId,
         value: Option<BindingId>,
@@ -259,6 +263,7 @@ fn always_returns(statements: &[ValidatedStatement]) -> bool {
         | ValidatedStatement::Set { .. }
         | ValidatedStatement::Show(_)
         | ValidatedStatement::While { .. }
+        | ValidatedStatement::Repeat { .. }
         | ValidatedStatement::ForEach { .. } => false,
     })
 }
@@ -556,32 +561,7 @@ impl Validator {
                 left,
                 operator,
                 right,
-            } => {
-                let (operand, result) = match operator {
-                    BinaryOperator::Add
-                    | BinaryOperator::Subtract
-                    | BinaryOperator::Multiply
-                    | BinaryOperator::Divide
-                    | BinaryOperator::Remainder => (Type::Integer, Type::Integer),
-                    BinaryOperator::Equal
-                    | BinaryOperator::NotEqual
-                    | BinaryOperator::Less
-                    | BinaryOperator::LessEqual
-                    | BinaryOperator::Greater
-                    | BinaryOperator::GreaterEqual => (Type::Integer, Type::Boolean),
-                    BinaryOperator::And | BinaryOperator::Or => (Type::Boolean, Type::Boolean),
-                };
-                let left = self.checked_operand(*left, operand)?;
-                let right = self.checked_operand(*right, operand)?;
-                (
-                    Value::Binary {
-                        left,
-                        operator,
-                        right,
-                    },
-                    result,
-                )
-            }
+            } => self.binary(*left, operator, *right, position)?,
             ExpressionKind::Call { name, arguments } => {
                 let Some(signature) = self.functions.get(&name.text) else {
                     return Err(Diagnostic::UnknownFunction {
@@ -624,6 +604,80 @@ impl Validator {
             kind,
             position,
         })
+    }
+
+    fn binary(
+        &mut self,
+        left: Expression,
+        operator: BinaryOperator,
+        right: Expression,
+        position: Position,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let (operand, result) = match operator {
+            BinaryOperator::Equal | BinaryOperator::NotEqual => {
+                return self.equality(left, operator, right, position);
+            }
+            BinaryOperator::Add
+            | BinaryOperator::Subtract
+            | BinaryOperator::Multiply
+            | BinaryOperator::Divide
+            | BinaryOperator::Remainder => (Type::Integer, Type::Integer),
+            BinaryOperator::Less
+            | BinaryOperator::LessEqual
+            | BinaryOperator::Greater
+            | BinaryOperator::GreaterEqual => (Type::Integer, Type::Boolean),
+            BinaryOperator::And | BinaryOperator::Or => (Type::Boolean, Type::Boolean),
+        };
+        let left = self.checked_operand(left, operand)?;
+        let right = self.checked_operand(right, operand)?;
+        Ok((
+            Value::Binary {
+                left,
+                operator,
+                right,
+            },
+            result,
+        ))
+    }
+
+    fn equality(
+        &mut self,
+        left: Expression,
+        operator: BinaryOperator,
+        right: Expression,
+        position: Position,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let left = Box::new(self.expression(left)?);
+        let right = Box::new(self.expression(right)?);
+        let comparable = |kind: Type| matches!(kind, Type::Integer | Type::Text | Type::Boolean);
+        if !comparable(left.kind) || !comparable(right.kind) {
+            return Err(Diagnostic::syntax(
+                position,
+                format!(
+                    "cannot compare {} with {}; 'is' compares integers, text, or Booleans",
+                    left.kind.label(),
+                    right.kind.label()
+                ),
+            ));
+        }
+        if left.kind != right.kind {
+            return Err(Diagnostic::syntax(
+                position,
+                format!(
+                    "cannot compare {} with {}",
+                    left.kind.label(),
+                    right.kind.label()
+                ),
+            ));
+        }
+        Ok((
+            Value::Binary {
+                left,
+                operator,
+                right,
+            },
+            Type::Boolean,
+        ))
     }
 
     fn collection(
@@ -741,6 +795,14 @@ impl Validator {
                 condition: self.condition(condition)?,
                 body: self.block(body)?,
             }),
+            Statement::Repeat { count, body } => {
+                let count = self.expression(count)?;
+                require_type(&count, Type::Integer)?;
+                Ok(ValidatedStatement::Repeat {
+                    count,
+                    body: self.block(body)?,
+                })
+            }
             Statement::ForEach {
                 item,
                 value,

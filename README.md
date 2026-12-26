@@ -110,7 +110,9 @@ preserved unless a stage explicitly removes occurrences. A list can
 first or last item. Lists can also [hold text](docs/specs/text-lists.md), such as
 place names in a graph.
 
-`true`/`false` with short-circuit `and`, `or`, and `not`; `if`/`else if`/`else`, `while`, and
+`true`/`false` with short-circuit `and`, `or`, and `not`; equality written as
+[`is` and `is not`](docs/specs/plain-wording.md) for integers, text, and Booleans;
+`if`/`else if`/`else`, `while`, `repeat N times`, and
 `for each` blocks with lexical scopes; and typed value functions with checked returns,
 forward calls, and recursion up to 128 active calls are also supported.
 

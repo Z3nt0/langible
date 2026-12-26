@@ -359,6 +359,10 @@ pub(crate) enum Statement {
         condition: Expression,
         body: Vec<Statement>,
     },
+    Repeat {
+        count: Expression,
+        body: Vec<Statement>,
+    },
     ForEach {
         item: Name,
         value: Option<Name>,

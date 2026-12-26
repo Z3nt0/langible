@@ -84,7 +84,10 @@ fn sentence_comparisons_use_integer_precedence_and_preserve_names() {
         "true\ntrue\ntrue\ntrue\n",
     );
     assert_rejected("Show not 1 is equal to 2.", "needs parentheses");
-    assert_rejected("Show true is equal to false.", "expected integer");
+    assert_rejected(
+        "Show true is equal to 1.",
+        "cannot compare boolean with integer",
+    );
 }
 
 #[test]
@@ -183,7 +186,7 @@ fn uses_pure_calls_in_eager_collection_stages() {
 #[test]
 fn evaluates_boolean_operators_with_documented_precedence_and_short_circuiting() {
     assert_output(
-        "show true\nshow false\nshow not false\nshow true or (false and false)\nshow (true or false) and false\nshow not (2 >= 3) and 1 + 2 == 3\nshow not not true\nshow false and quotient(1, 0) > 0\nshow true or quotient(1, 0) > 0\nvar enabled = true\nset enabled to false\nshow enabled\nshow from item in [0, 2]\n keep where item != 0 and quotient(10, item) > 1\nend from",
+        "show true\nshow false\nshow not false\nshow true or (false and false)\nshow (true or false) and false\nshow not (2 >= 3) and 1 + 2 is 3\nshow not not true\nshow false and quotient(1, 0) > 0\nshow true or quotient(1, 0) > 0\nvar enabled = true\nset enabled to false\nshow enabled\nshow from item in [0, 2]\n keep where item is not 0 and quotient(10, item) > 1\nend from",
         "true\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\n[2]\n",
     );
     assert_runtime_error("show true and quotient(1, 0) > 0", "division by zero");
@@ -198,7 +201,7 @@ fn rejects_invalid_boolean_types_even_in_skipped_operands_and_reserves_words() {
         ("show not 1", "expected boolean"),
         ("show true or missing", "unknown name"),
         ("show false and \"text\"", "expected boolean"),
-        ("show true == false", "expected integer"),
+        ("show true is 1", "cannot compare boolean with integer"),
         ("var yes = true\nset yes to 1", "expected boolean"),
     ] {
         assert_rejected(source, expected);
@@ -215,7 +218,7 @@ fn rejects_invalid_boolean_types_even_in_skipped_operands_and_reserves_words() {
 #[test]
 fn branches_and_while_loops_observe_updates_and_skip_unselected_work() {
     assert_output(
-        "var count = 0\nwhile count < 3\n let step = count + 1\n set count to step\n show count\nend while\nwhile false\n show quotient(1, 0)\nend while\nif count == 3\n show \"selected\"\nelse\n show quotient(1, 0)\nend if\nif false\n show quotient(1, 0)\nelse\n show \"other\"\nend if\nif true\n let local = 1\n show local\nelse\n let local = 2\n show local\nend if\nlet local = 3\nshow local",
+        "var count = 0\nwhile count < 3\n let step = count + 1\n set count to step\n show count\nend while\nwhile false\n show quotient(1, 0)\nend while\nif count is 3\n show \"selected\"\nelse\n show quotient(1, 0)\nend if\nif false\n show quotient(1, 0)\nelse\n show \"other\"\nend if\nif true\n let local = 1\n show local\nelse\n let local = 2\n show local\nend if\nlet local = 3\nshow local",
         "1\n2\n3\nselected\nother\n1\n3\n",
     );
 }
@@ -459,11 +462,11 @@ fn evaluates_call_arguments_left_to_right_and_reports_function_source_errors() {
 #[test]
 fn supports_direct_and_mutual_recursion_and_releases_depth_after_returns() {
     assert_output(
-        "function countdown(n: Integer) returns Integer\n if n == 0\n  return 0\n else\n  return countdown(n - 1)\n end if\nend function\nshow countdown(127)\nshow countdown(127)\nfunction even(n: Integer) returns Boolean\n if n == 0\n  return true\n else\n  return odd(n - 1)\n end if\nend function\nfunction odd(n: Integer) returns Boolean\n if n == 0\n  return false\n else\n  return even(n - 1)\n end if\nend function\nshow even(12)\nshow odd(12)",
+        "function countdown(n: Integer) returns Integer\n if n is 0\n  return 0\n else\n  return countdown(n - 1)\n end if\nend function\nshow countdown(127)\nshow countdown(127)\nfunction even(n: Integer) returns Boolean\n if n is 0\n  return true\n else\n  return odd(n - 1)\n end if\nend function\nfunction odd(n: Integer) returns Boolean\n if n is 0\n  return false\n else\n  return even(n - 1)\n end if\nend function\nshow even(12)\nshow odd(12)",
         "0\n0\ntrue\nfalse\n",
     );
     assert_runtime_error(
-        "function countdown(n: Integer) returns Integer\n if n == 0\n  return 0\n end if\n return countdown(n - 1)\nend function\nshow countdown(128)",
+        "function countdown(n: Integer) returns Integer\n if n is 0\n  return 0\n end if\n return countdown(n - 1)\nend function\nshow countdown(128)",
         "runtime error at 5:9: function call depth exceeds 128",
     );
     assert_runtime_error(
@@ -518,7 +521,7 @@ fn checks_programs_at_the_maximum_nesting_depth_through_the_cli() {
 #[test]
 fn selects_the_first_true_branch_of_an_else_if_chain() {
     assert_output(
-        "function grade(score: Integer) returns Text\n if score >= 90\n  return \"A\"\n else if score >= 80\n  return \"B\"\n else if score >= 70\n  return \"C\"\n else\n  return \"F\"\n end if\nend function\nshow grade(95)\nshow grade(85)\nshow grade(75)\nshow grade(10)\nfor each n in [1, 2, 3]\n if n == 1\n  show \"one\"\n else if n == 2\n  show \"two\"\n end\nend for",
+        "function grade(score: Integer) returns Text\n if score >= 90\n  return \"A\"\n else if score >= 80\n  return \"B\"\n else if score >= 70\n  return \"C\"\n else\n  return \"F\"\n end if\nend function\nshow grade(95)\nshow grade(85)\nshow grade(75)\nshow grade(10)\nfor each n in [1, 2, 3]\n if n is 1\n  show \"one\"\n else if n is 2\n  show \"two\"\n end\nend for",
         "A\nB\nC\nF\none\ntwo\n",
     );
 }
@@ -613,9 +616,9 @@ fn rejects_malformed_else_if_chains_and_mislabelled_endings() {
 #[test]
 fn long_else_if_chains_do_not_consume_the_nesting_budget() {
     let branches: String = (1..=300)
-        .map(|value| format!("else if n == {value}\n show {value}\n"))
+        .map(|value| format!("else if n is {value}\n show {value}\n"))
         .collect();
-    let chain = format!("let n = 300\nif n == 0\n show 0\n{branches}end if");
+    let chain = format!("let n = 300\nif n is 0\n show 0\n{branches}end if");
     assert_output(&chain, "300\n");
     let nested = format!(
         "{}if false\n{}else\n show 1\nend if\n{}",

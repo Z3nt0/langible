@@ -2,7 +2,7 @@ function find_first(values: List of Integer, target: Integer) returns Integer
     var position = 0
     for each value in values
         set position to position + 1
-        if value == target
+        if value is target
             return position
         end if
     end for

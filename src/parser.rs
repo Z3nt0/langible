@@ -18,6 +18,7 @@ enum BlockKind {
     If,
     While,
     For,
+    Repeat,
     From,
     Dictionary,
 }
@@ -29,6 +30,7 @@ impl BlockKind {
             "if" => Some(Self::If),
             "while" => Some(Self::While),
             "for" => Some(Self::For),
+            "repeat" => Some(Self::Repeat),
             "from" => Some(Self::From),
             "dictionary" => Some(Self::Dictionary),
             _ => None,
@@ -41,6 +43,7 @@ impl BlockKind {
             Self::If => "if",
             Self::While => "while",
             Self::For => "for",
+            Self::Repeat => "repeat",
             Self::From => "from",
             Self::Dictionary => "dictionary",
         }
@@ -49,7 +52,12 @@ impl BlockKind {
     fn article(self) -> &'static str {
         match self {
             Self::If => "an",
-            Self::Function | Self::While | Self::For | Self::From | Self::Dictionary => "a",
+            Self::Function
+            | Self::While
+            | Self::For
+            | Self::Repeat
+            | Self::From
+            | Self::Dictionary => "a",
         }
     }
 }
@@ -320,20 +328,35 @@ impl Parser {
         if !self.words_at(offset, &["is"]) {
             return None;
         }
-        [
-            (["equal", "to"], BinaryOperator::Equal),
-            (["less", "than"], BinaryOperator::Less),
-            (["at", "most"], BinaryOperator::LessEqual),
-        ]
-        .into_iter()
-        .find_map(|(phrase, operator)| {
-            self.words_at(offset + 1, &phrase)
+        let phrases: [(&[&str], BinaryOperator); 6] = [
+            (&["not", "equal", "to"], BinaryOperator::NotEqual),
+            (&["equal", "to"], BinaryOperator::Equal),
+            (&["less", "than"], BinaryOperator::Less),
+            (&["at", "most"], BinaryOperator::LessEqual),
+            (&["greater", "than"], BinaryOperator::Greater),
+            (&["at", "least"], BinaryOperator::GreaterEqual),
+        ];
+        phrases.into_iter().find_map(|(phrase, operator)| {
+            self.words_at(offset + 1, phrase)
                 .then_some((operator, phrase.len() + 1))
         })
     }
 
+    fn equality_word(&self) -> Option<(BinaryOperator, usize)> {
+        if let Some(comparison) = self.word_comparison(0) {
+            return Some(comparison);
+        }
+        if !self.at_word("is") {
+            return None;
+        }
+        if self.next_word("not") {
+            return Some((BinaryOperator::NotEqual, 2));
+        }
+        Some((BinaryOperator::Equal, 1))
+    }
+
     fn binary_operator(&self) -> Option<(BinaryOperator, u8, usize)> {
-        if let Some((operator, words)) = self.word_comparison(0) {
+        if let Some((operator, words)) = self.equality_word() {
             return Some((operator, COMPARISON_PRECEDENCE, words));
         }
         let (operator, precedence) = match self.tokens.front().map(|token| &token.kind) {
@@ -364,7 +387,7 @@ impl Parser {
         self.require_expression_depth(nesting)?;
         let mut left = self.primary(nesting)?;
         loop {
-            self.reject_division_symbol()?;
+            self.reject_retired_symbol()?;
             if minimum <= COMPARISON_PRECEDENCE && self.at_word("has") && self.next_word("key") {
                 left = self.membership(left, nesting)?;
                 continue;
@@ -384,6 +407,7 @@ impl Parser {
             for _ in 0..tokens {
                 self.take()?;
             }
+            require_unchained(&left, operator, position)?;
             let right = self.expression(precedence + 1, nesting + 1)?;
             if matches!(operator, BinaryOperator::Or) {
                 require_and_grouping(&left, &right, position)?;
@@ -400,7 +424,19 @@ impl Parser {
         Ok(left)
     }
 
-    fn reject_division_symbol(&self) -> Result<(), Diagnostic> {
+    fn reject_retired_symbol(&self) -> Result<(), Diagnostic> {
+        if self.at_symbol(Symbol::EqualEqual) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "'==' is not used for equality; write 'a is b'",
+            ));
+        }
+        if self.at_symbol(Symbol::NotEqual) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "'!=' is not used for inequality; write 'a is not b'",
+            ));
+        }
         if self.at_symbol(Symbol::Slash) {
             return Err(Diagnostic::syntax(
                 self.position(),
@@ -1207,6 +1243,19 @@ impl Parser {
         Ok(Statement::While { condition, body })
     }
 
+    fn repeat_statement(
+        &mut self,
+        opening: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
+        let count = self.expression(0, depth)?;
+        self.require_word("times", "expected 'times' after the repeat count")?;
+        self.finish_header(style, "expected a newline after 'times'")?;
+        let (body, _) = self.block(BlockKind::Repeat, opening, depth + 1, false, style)?;
+        Ok(Statement::Repeat { count, body })
+    }
+
     fn for_statement(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
         self.require_word("each", "expected 'each' after 'for'")?;
         let item = self.name()?;
@@ -1299,6 +1348,7 @@ impl Parser {
             "return" | "Return" => Ok(Statement::Return(self.statement_value(depth, style)?)),
             "if" | "If" => self.if_statement(token.position, depth, style),
             "while" | "While" => self.while_statement(token.position, depth, style),
+            "repeat" | "Repeat" => self.repeat_statement(token.position, depth, style),
             "for" => self.for_statement(token.position, depth),
             "function" | "Function" => self.function(token.position, depth, style),
             "end" | "End" => Err(Diagnostic::syntax(
@@ -1315,7 +1365,7 @@ impl Parser {
             )),
             _ => Err(Diagnostic::syntax(
                 token.position,
-                "expected 'let', 'var', 'set', 'show', 'if', 'while', 'for each', 'return', or 'function'; use 'set' to update an existing binding",
+                "expected 'let', 'var', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'return', or 'function'; use 'set' to update an existing binding",
             )),
         }
     }
@@ -1354,6 +1404,32 @@ fn is_reserved(word: &str) -> bool {
     )
 }
 
+fn is_comparison(operator: BinaryOperator) -> bool {
+    matches!(
+        operator,
+        BinaryOperator::Equal
+            | BinaryOperator::NotEqual
+            | BinaryOperator::Less
+            | BinaryOperator::LessEqual
+            | BinaryOperator::Greater
+            | BinaryOperator::GreaterEqual
+    )
+}
+
+fn require_unchained(
+    left: &Expression,
+    operator: BinaryOperator,
+    position: Position,
+) -> Result<(), Diagnostic> {
+    if is_comparison(operator) && left.is_ungrouped_comparison() {
+        return Err(Diagnostic::syntax(
+            position,
+            "comparisons cannot be chained; put parentheses around the first comparison",
+        ));
+    }
+    Ok(())
+}
+
 fn require_and_grouping(
     left: &Expression,
     right: &Expression,
@@ -1374,8 +1450,6 @@ fn require_and_grouping(
 
 fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
     match symbol {
-        Symbol::EqualEqual => Some((BinaryOperator::Equal, COMPARISON_PRECEDENCE)),
-        Symbol::NotEqual => Some((BinaryOperator::NotEqual, COMPARISON_PRECEDENCE)),
         Symbol::Less => Some((BinaryOperator::Less, COMPARISON_PRECEDENCE)),
         Symbol::LessEqual => Some((BinaryOperator::LessEqual, COMPARISON_PRECEDENCE)),
         Symbol::Greater => Some((BinaryOperator::Greater, COMPARISON_PRECEDENCE)),
@@ -1383,7 +1457,9 @@ fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
         Symbol::Plus => Some((BinaryOperator::Add, 5)),
         Symbol::Minus => Some((BinaryOperator::Subtract, 5)),
         Symbol::Star => Some((BinaryOperator::Multiply, 6)),
-        Symbol::Slash
+        Symbol::EqualEqual
+        | Symbol::NotEqual
+        | Symbol::Slash
         | Symbol::Percent
         | Symbol::Equals
         | Symbol::OpenParen

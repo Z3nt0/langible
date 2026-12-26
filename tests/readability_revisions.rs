@@ -163,7 +163,7 @@ fn rejects_mixed_and_or_without_parentheses() {
 fn rejects_not_directly_before_a_comparison() {
     for (source, line, column) in [
         ("show not 2 >= 3", 1, 6),
-        ("let n = 1\nshow not n == 1", 2, 6),
+        ("let n = 1\nshow not n is 1", 2, 6),
         ("show true and not 1 < 2", 1, 15),
     ] {
         assert_rejected_at(

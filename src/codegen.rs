@@ -444,7 +444,9 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
                     collect_updates(body, updated);
                 }
             }
-            ValidatedStatement::While { body, .. } | ValidatedStatement::ForEach { body, .. } => {
+            ValidatedStatement::While { body, .. }
+            | ValidatedStatement::Repeat { body, .. }
+            | ValidatedStatement::ForEach { body, .. } => {
                 collect_updates(body, updated);
             }
             ValidatedStatement::Declare { .. }
@@ -570,6 +572,16 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                 rust.push_str(&format!("while {} {{\n", expression(condition)));
                 statements(rust, body, bindings);
                 rust.push_str("}\n");
+            }
+            ValidatedStatement::Repeat { count, body } => {
+                rust.push_str(&format!(
+                    "{{\nlet _count: i64 = {};\nif _count < 0 {{ return Err(_ngbl_error({}, {}, \"repeat count must not be negative\")); }}\nfor _ in 0.._count {{\n",
+                    expression(count),
+                    count.position.line,
+                    count.position.column
+                ));
+                statements(rust, body, bindings);
+                rust.push_str("}\n}\n");
             }
             ValidatedStatement::ForEach {
                 item: BindingId(item),

@@ -61,6 +61,15 @@ items, `empty List of ...`, and `List of Text`, or because the example did not
 exist yet. The other one protects `List`, `empty`, and `Text` as names and passed
 throughout.
 
+`tests/plain_wording.rs` covers the [plain wording contract](../specs/plain-wording.md):
+`is` and `is not` on integers, text, and Booleans, the word comparisons, the
+retired `==` and `!=`, mixed types, chained comparisons, and `repeat N times`
+with zero, negative, changing, and non-integer counts, nesting, the sentence
+form, `return`, and mislabelled endings. All 15 tests first failed because
+`is` was not an operator, `repeat` was not a statement, and `==` was accepted.
+Existing tests changed their `==` and `!=` to the new spelling first, as the
+contract's migration describes.
+
 `tests/traversal.rs` runs the [breadth-first](../../examples/breadth-first-search.ngbl),
 [depth-first](../../examples/depth-first-search.ngbl), and
 [tree](../../examples/tree-traversal.ngbl) examples. It covers cycles, repeated

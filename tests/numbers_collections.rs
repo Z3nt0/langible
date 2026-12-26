@@ -73,7 +73,7 @@ fn evaluates_checked_arithmetic_with_precedence_and_signed_bounds() {
 #[test]
 fn compares_integers_and_preserves_boolean_binding_types() {
     assert_output(
-        "show 1 < 2\nshow 2 <= 2\nshow 3 > 2\nshow 3 >= 4\nshow 1 + 2 == 3\nshow 2 != 2\nvar matched = 1 < 2\nset matched to 2 < 1\nshow matched\n",
+        "show 1 < 2\nshow 2 <= 2\nshow 3 > 2\nshow 3 >= 4\nshow 1 + 2 is 3\nshow 2 is not 2\nvar matched = 1 < 2\nset matched to 2 < 1\nshow matched\n",
         "true\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\n",
     );
 }
@@ -306,7 +306,7 @@ fn rejects_type_changes_and_invalid_stage_types() {
         ("let values = [1, \"text\"]", "expected integer"),
         ("show [[1]]", "expected integer"),
         ("show 1 + \"text\"", "expected integer"),
-        ("show 1 < 2 < 3", "expected integer"),
+        ("show 1 < 2 < 3", "parentheses"),
         ("let result = from n in 1\nend", "expected integer list"),
         (
             "let result = from n in [1]\n keep where n\nend",

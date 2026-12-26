@@ -36,6 +36,9 @@ examples. Open items are candidates to consider as the language develops.
   [Syntax reference](../specs/language-syntax.md)
 - [x] Use conditional branches, loops, and typed value functions with
   [recursion](../specs/functions-and-control-flow.md#value-functions).
+- [x] Compare integers, text, and Booleans with `is` and `is not`, and run a
+  block a counted number of times with `repeat N times`, under the
+  [plain wording contract](../specs/plain-wording.md).
 - [ ] Define additional collection types and named records as programs need
   richer data.
 - [ ] Define modules and imports for sharing code across source files.

@@ -141,8 +141,8 @@ to distinguish absence from an entry equal to the fallback.
 
 Explicit `end` closes a block. Indentation communicates nesting to readers; it does
 not determine scope. In the collection examples, the closing `end` finishes the
-collection expression. `function`, `if`, `while`, and `for each` blocks follow the
-same rule, and `end` may carry a checked label such as `end if`.
+collection expression. `function`, `if`, `while`, `repeat`, and `for each` blocks
+follow the same rule, and `end` may carry a checked label such as `end if`.
 
 Each nested block needs its own closing `end`. Missing or unmatched closings
 produce a source-level syntax error. The [sentence forms](functions-and-control-flow.md#sentence-syntax)

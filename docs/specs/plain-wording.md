@@ -1,8 +1,8 @@
 # Plain wording
 
-Status: approved language contract, 2026-12-26. Not implemented. The creator
-approved the recommended option of each decision, D1 to D8, before the draft was
-written.
+Status: implemented language contract, 2026-12-26. The creator approved the
+recommended option of each decision, D1 to D8, before the draft was written.
+`tests/plain_wording.rs` encodes the acceptance cases below.
 
 This contract extends the [readability revisions](readability-revisions.md). It
 acts on two of that contract's further candidates, `is` for equality and
@@ -168,8 +168,20 @@ Every `==` becomes `is` and every `!=` becomes `is not` in the tests, examples,
 and documentation. Tests that asserted `==` behavior keep their cases in the new
 spelling and gain check-error cases for the symbols. The functions test that
 rejected `true is equal to false` is superseded by D2, because Booleans now
-compare. It changes to reject comparing a Boolean with an integer. These are
-specification changes, not relaxations to hide an implementation failure.
+compare. It changes to reject comparing a Boolean with an integer. The numbers
+test that rejected `1 < 2 < 3` still rejects it, but now expects the message
+that asks for parentheses instead of a type error. These are specification
+changes, not relaxations to hide an implementation failure.
+
+## Implementation
+
+The parser reads `is` after a complete operand as a comparison, trying the
+word phrases first, then `is not`, then bare `is`. It rejects `==` and `!=`
+where it would have read them, and rejects a comparison whose left operand is
+an ungrouped comparison. The checker compares types for `is` and `is not`
+without the integer requirement of the ordering comparisons. Generated Rust
+uses `==` and `!=` on the underlying values, and `repeat` becomes a loop over a
+range fixed before the first round.
 
 ## Acceptance cases
 

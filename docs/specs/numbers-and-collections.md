@@ -25,7 +25,10 @@ preserving existing text programs, binding rules, and CLI behavior.
 - Integer comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=` produce Boolean values.
   Comparisons have lower precedence than arithmetic. Both operands must be integers;
   chained comparisons are rejected by type checking. Boolean literals and logical
-  operators remain outside this slice.
+  operators remain outside this slice. The [plain wording contract](plain-wording.md)
+  later replaced `==` and `!=` with `is` and `is not`, extended equality to text
+  and Booleans, and made chained comparisons a check error that asks for
+  parentheses.
 - A declaration infers one type: text, integer, Boolean, or integer list. `set`
   preserves the declared type; there are no implicit conversions.
 - `show` displays integers in decimal, Booleans as `true` or `false`, and lists
