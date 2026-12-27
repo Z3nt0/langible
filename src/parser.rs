@@ -933,7 +933,7 @@ impl Parser<'_> {
         };
         let text = name.to_owned();
         self.take()?;
-        self.take()?;
+        self.take_call_opening()?;
         Ok(Name { text, position })
     }
 
@@ -1554,6 +1554,7 @@ impl Parser<'_> {
         if !self.at_word(word) {
             return Ok(None);
         }
+        self.mark_here(LayoutRole::CloseBody);
         self.take()?;
         Ok(Some(BlockEnd::Otherwise))
     }
@@ -1879,10 +1880,7 @@ impl Parser<'_> {
             let message = "expected 'as' and a name, or a newline, after 'otherwise'";
             (None, message)
         };
-        if style == BlockStyle::Sentence {
-            self.require_symbol(Symbol::Colon, "expected ':' after the block header")?;
-        }
-        self.finish_line(message)?;
+        self.finish_header(style, message)?;
         Ok(name)
     }
 
