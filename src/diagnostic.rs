@@ -27,10 +27,14 @@ pub enum Diagnostic {
     },
     TypeMismatch {
         position: Position,
-        expected: &'static str,
-        found: &'static str,
+        expected: Box<str>,
+        found: Box<str>,
     },
     UnknownFunction {
+        position: Position,
+        name: String,
+    },
+    UnknownRecord {
         position: Position,
         name: String,
     },
@@ -62,6 +66,7 @@ impl Diagnostic {
             | Self::DuplicateName { position, .. }
             | Self::TypeMismatch { position, .. }
             | Self::UnknownFunction { position, .. }
+            | Self::UnknownRecord { position, .. }
             | Self::ArgumentCount { position, .. }
             | Self::MissingReturn { position, .. } => *position,
         }
@@ -86,6 +91,7 @@ impl fmt::Display for Diagnostic {
                 write!(formatter, "expected {expected}, found {found}")
             }
             Self::UnknownFunction { name, .. } => write!(formatter, "unknown function '{name}'"),
+            Self::UnknownRecord { name, .. } => write!(formatter, "unknown record '{name}'"),
             Self::ArgumentCount {
                 name,
                 expected,

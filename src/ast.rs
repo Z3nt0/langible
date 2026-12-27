@@ -9,18 +9,23 @@ pub(crate) enum BindingKind {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) struct RecordId(pub u32);
+
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum Type {
     Text,
     Integer,
     Boolean,
     List(ItemType),
     Dictionary(KeyType, ValueType),
+    Record(RecordId),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum ItemType {
     Integer,
     Text,
+    Record(RecordId),
 }
 
 impl ItemType {
@@ -28,6 +33,7 @@ impl ItemType {
         match self {
             Self::Integer => Type::Integer,
             Self::Text => Type::Text,
+            Self::Record(id) => Type::Record(id),
         }
     }
 }
@@ -53,6 +59,7 @@ pub(crate) enum ValueType {
     Integer,
     Boolean,
     List(ItemType),
+    Record(RecordId),
 }
 
 impl ValueType {
@@ -62,6 +69,7 @@ impl ValueType {
             Self::Integer => Type::Integer,
             Self::Boolean => Type::Boolean,
             Self::List(item) => Type::List(item),
+            Self::Record(id) => Type::Record(id),
         }
     }
 }
@@ -79,30 +87,6 @@ pub(crate) enum Update<T> {
 }
 
 impl Type {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::Integer => "integer",
-            Self::Boolean => "boolean",
-            Self::List(ItemType::Integer) => "integer list",
-            Self::List(ItemType::Text) => "text list",
-            Self::Dictionary(KeyType::Text, value) => match value {
-                ValueType::Text => "Dictionary of Text to Text",
-                ValueType::Integer => "Dictionary of Text to Integer",
-                ValueType::Boolean => "Dictionary of Text to Boolean",
-                ValueType::List(ItemType::Integer) => "Dictionary of Text to List of Integer",
-                ValueType::List(ItemType::Text) => "Dictionary of Text to List of Text",
-            },
-            Self::Dictionary(KeyType::Integer, value) => match value {
-                ValueType::Text => "Dictionary of Integer to Text",
-                ValueType::Integer => "Dictionary of Integer to Integer",
-                ValueType::Boolean => "Dictionary of Integer to Boolean",
-                ValueType::List(ItemType::Integer) => "Dictionary of Integer to List of Integer",
-                ValueType::List(ItemType::Text) => "Dictionary of Integer to List of Text",
-            },
-        }
-    }
-
     pub fn rust_type(self) -> String {
         match self {
             Self::Text => "&'static str".into(),
@@ -114,6 +98,7 @@ impl Type {
                 key.kind().rust_type(),
                 value.kind().rust_type()
             ),
+            Self::Record(RecordId(id)) => format!("_NgblRecord{id}"),
         }
     }
 }
@@ -198,6 +183,14 @@ pub(crate) enum ExpressionKind {
         name: Name,
         arguments: Vec<Expression>,
     },
+    Record {
+        record: RecordId,
+        values: Vec<(Name, Expression)>,
+    },
+    Field {
+        name: Name,
+        source: Box<Expression>,
+    },
     Collection {
         item: Name,
         source: Box<Expression>,
@@ -253,7 +246,16 @@ impl Expression {
             | ExpressionKind::Call {
                 arguments: items, ..
             } => items.iter().map(|item| item.depth).max().unwrap_or(0) + 1,
+            ExpressionKind::Record { values, .. } => {
+                values
+                    .iter()
+                    .map(|(_, value)| value.depth)
+                    .max()
+                    .unwrap_or(0)
+                    + 1
+            }
             ExpressionKind::ListLength(value)
+            | ExpressionKind::Field { source: value, .. }
             | ExpressionKind::EndItem { source: value, .. }
             | ExpressionKind::RemoveEnd { source: value, .. }
             | ExpressionKind::Negate(value)
@@ -335,6 +337,28 @@ pub(crate) struct Function {
     pub body: Vec<Statement>,
 }
 
+pub(crate) struct Field {
+    pub name: Name,
+    pub kind: Type,
+}
+
+pub(crate) struct Record {
+    pub id: RecordId,
+    pub name: Name,
+    pub fields: Vec<Field>,
+}
+
+pub(crate) struct FieldUpdate {
+    pub field: Name,
+    pub target: Name,
+    pub value: Expression,
+}
+
+pub(crate) struct Program {
+    pub statements: Vec<Statement>,
+    pub record_names: Vec<Name>,
+}
+
 pub(crate) struct Branch {
     pub condition: Expression,
     pub body: Vec<Statement>,
@@ -350,6 +374,7 @@ pub(crate) enum Statement {
         name: Name,
         value: Expression,
     },
+    SetField(Box<FieldUpdate>),
     Show(Expression),
     If {
         branches: Vec<Branch>,
@@ -371,4 +396,5 @@ pub(crate) enum Statement {
     },
     Return(Expression),
     Function(Function),
+    Record(Record),
 }

@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Function, ItemType, KeyType,
-    ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Stage, Statement, Type, Update, ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Field, FieldUpdate, Function,
+    ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Program, Record, RecordId,
+    Stage, Statement, Type, Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -21,6 +22,7 @@ enum BlockKind {
     Repeat,
     From,
     Dictionary,
+    Record,
 }
 
 impl BlockKind {
@@ -33,6 +35,7 @@ impl BlockKind {
             "repeat" => Some(Self::Repeat),
             "from" => Some(Self::From),
             "dictionary" => Some(Self::Dictionary),
+            "record" => Some(Self::Record),
             _ => None,
         }
     }
@@ -46,6 +49,7 @@ impl BlockKind {
             Self::Repeat => "repeat",
             Self::From => "from",
             Self::Dictionary => "dictionary",
+            Self::Record => "record",
         }
     }
 
@@ -57,7 +61,8 @@ impl BlockKind {
             | Self::For
             | Self::Repeat
             | Self::From
-            | Self::Dictionary => "a",
+            | Self::Dictionary
+            | Self::Record => "a",
         }
     }
 }
@@ -78,6 +83,7 @@ struct Parser {
     tokens: VecDeque<Token>,
     last_position: Position,
     in_function: bool,
+    record_names: Vec<Name>,
 }
 
 impl Parser {
@@ -123,6 +129,10 @@ impl Parser {
         expected.iter().enumerate().all(|(index, expected)| {
             matches!(self.tokens.get(offset + index).map(|token| &token.kind), Some(TokenKind::Word(word)) if word == expected)
         })
+    }
+
+    fn next_symbol(&self, expected: Symbol) -> bool {
+        matches!(self.tokens.get(1).map(|token| &token.kind), Some(TokenKind::Symbol(symbol)) if *symbol == expected)
     }
 
     fn at_newline(&self) -> bool {
@@ -251,6 +261,9 @@ impl Parser {
             Some("Text") => ValueType::Text,
             Some("Boolean") => ValueType::Boolean,
             Some("List") => return Ok(ValueType::List(self.list_type()?)),
+            Some(word) if is_record_name(word) => {
+                return Ok(ValueType::Record(self.record_reference()?));
+            }
             _ => {
                 return Err(Diagnostic::syntax(
                     position,
@@ -271,15 +284,35 @@ impl Parser {
         let item = match self.front_word() {
             Some("Integer") => ItemType::Integer,
             Some("Text") => ItemType::Text,
+            Some(word) if is_record_name(word) => {
+                return Ok(ItemType::Record(self.record_reference()?));
+            }
             _ => {
                 return Err(Diagnostic::syntax(
                     self.position(),
-                    "expected 'Integer' or 'Text' after 'List of'; other list item types are not supported",
+                    "expected 'Integer' or 'Text', or a record name, after 'List of'; other list item types are not supported",
                 ));
             }
         };
         self.take()?;
         Ok(item)
+    }
+
+    fn record_reference(&mut self) -> Result<RecordId, Diagnostic> {
+        let name = self.name()?;
+        Ok(self.record_id(name))
+    }
+
+    fn record_id(&mut self, name: Name) -> RecordId {
+        let index = self
+            .record_names
+            .iter()
+            .position(|known| known.text == name.text)
+            .unwrap_or_else(|| {
+                self.record_names.push(name);
+                self.record_names.len() - 1
+            });
+        RecordId(u32::try_from(index).expect("a source file names fewer than 2^32 records"))
     }
 
     fn close(&mut self, kind: BlockKind, opening: Position) -> Result<(), Diagnostic> {
@@ -686,7 +719,7 @@ impl Parser {
         if self.words_at(0, &["length", "of"]) {
             let position = self.take()?.position;
             self.take()?;
-            let source = self.list_operand(nesting + 1)?;
+            let source = self.length_operand(nesting + 1)?;
             return Expression::new(ExpressionKind::ListLength(Box::new(source)), position);
         }
         if self.words_at(0, &["item", "at", "position"]) {
@@ -709,7 +742,103 @@ impl Parser {
         if self.is_collection_start() {
             return self.collection(nesting);
         }
+        if self.starts_record() {
+            return self.record_literal(nesting);
+        }
+        if self.starts_field() {
+            return self.field(nesting);
+        }
         self.atom(nesting)
+    }
+
+    fn starts_record(&self) -> bool {
+        if !self.front_word().is_some_and(starts_with_capital)
+            || !self.next_symbol(Symbol::OpenParen)
+        {
+            return false;
+        }
+        let mut arguments = self
+            .tokens
+            .iter()
+            .skip(2)
+            .map(|token| &token.kind)
+            .skip_while(|kind| matches!(kind, TokenKind::Newline));
+        matches!(arguments.next(), Some(TokenKind::Word(_)))
+            && matches!(arguments.next(), Some(TokenKind::Symbol(Symbol::Colon)))
+    }
+
+    fn record_literal(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        let position = self.position();
+        let record = self.record_reference()?;
+        self.take()?;
+        self.skip_newlines()?;
+        let mut values = Vec::new();
+        loop {
+            if !self.next_symbol(Symbol::Colon) {
+                return Err(Diagnostic::syntax(
+                    self.position(),
+                    "expected a field name and ':' before the value",
+                ));
+            }
+            let name = self.name()?;
+            self.take()?;
+            values.push((name, self.expression(0, nesting + 1)?));
+            self.skip_newlines()?;
+            if self.at_symbol(Symbol::CloseParen) {
+                self.take()?;
+                return Expression::new(ExpressionKind::Record { record, values }, position);
+            }
+            self.require_symbol(Symbol::Comma, "expected ',' or ')' after field value")?;
+            self.skip_newlines()?;
+        }
+    }
+
+    fn starts_field(&self) -> bool {
+        self.next_word("of") && self.front_word().is_some_and(|word| !is_reserved(word))
+    }
+
+    fn field(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        let name = self.name()?;
+        self.take()?;
+        let source = Box::new(self.record_operand(nesting + 1)?);
+        let position = name.position;
+        Expression::new(ExpressionKind::Field { name, source }, position)
+    }
+
+    fn starts_list_read(&self) -> bool {
+        self.words_at(0, &["item", "at", "position"])
+            || self.list_end().is_some() && self.words_at(2, &["in"])
+    }
+
+    fn list_read(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        self.require_expression_depth(nesting)?;
+        match self.list_end() {
+            Some(end) => self.end_item(end, nesting),
+            None => self.indexed_item(nesting),
+        }
+    }
+
+    fn record_operand(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        if self.starts_list_read() {
+            return self.list_read(nesting);
+        }
+        self.require_expression_depth(nesting)?;
+        let is_name = self.front_word().is_some_and(|word| !is_reserved(word))
+            && !self.next_symbol(Symbol::OpenParen);
+        if !is_name && !self.at_symbol(Symbol::OpenParen) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "expected a record name, a list read, or a parenthesized expression after 'of'",
+            ));
+        }
+        self.atom(nesting)
+    }
+
+    fn length_operand(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        if self.starts_list_read() {
+            return self.list_read(nesting);
+        }
+        self.list_operand(nesting)
     }
 
     fn starts_empty_list(&self) -> bool {
@@ -730,16 +859,16 @@ impl Parser {
         if self.starts_empty_list() {
             return self.empty_list();
         }
+        if self.starts_field() {
+            return self.field(nesting);
+        }
         if self.front_word().is_none_or(is_reserved) {
             return Err(Diagnostic::syntax(
                 self.position(),
                 "expected a list name, list literal, or parenthesized list expression",
             ));
         }
-        if matches!(
-            self.tokens.get(1).map(|token| &token.kind),
-            Some(TokenKind::Symbol(Symbol::OpenParen))
-        ) {
+        if self.next_symbol(Symbol::OpenParen) {
             return Err(Diagnostic::syntax(
                 self.position(),
                 "parenthesize a call used as a list operand",
@@ -1091,6 +1220,39 @@ impl Parser {
         })
     }
 
+    fn closes_block(
+        &mut self,
+        kind: BlockKind,
+        opening: Position,
+        style: BlockStyle,
+    ) -> Result<bool, Diagnostic> {
+        let (end_word, closing) = match style {
+            BlockStyle::Compact => ("end", "end"),
+            BlockStyle::Sentence => ("End", "End."),
+        };
+        self.skip_newlines()?;
+        if self.at_end() {
+            return Err(self.unclosed(kind, opening, closing));
+        }
+        let Some(word @ ("end" | "End")) = self.front_word() else {
+            return Ok(false);
+        };
+        if word != end_word {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                format!("unexpected '{word}'; expected '{closing}' for this block"),
+            ));
+        }
+        match style {
+            BlockStyle::Compact => self.close(kind, opening)?,
+            BlockStyle::Sentence => {
+                self.take()?;
+                self.finish_sentence()?;
+            }
+        }
+        Ok(true)
+    }
+
     fn block(
         &mut self,
         kind: BlockKind,
@@ -1105,30 +1267,13 @@ impl Parser {
                 "block nesting exceeds 128 levels",
             ));
         }
-        let (end_word, closing, else_word) = match style {
-            BlockStyle::Compact => ("end", "end", "else"),
-            BlockStyle::Sentence => ("End", "End.", "Else"),
+        let else_word = match style {
+            BlockStyle::Compact => "else",
+            BlockStyle::Sentence => "Else",
         };
         let mut statements = Vec::new();
         loop {
-            self.skip_newlines()?;
-            if self.at_end() {
-                return Err(self.unclosed(kind, opening, closing));
-            }
-            if let Some(word @ ("end" | "End")) = self.front_word() {
-                if word != end_word {
-                    return Err(Diagnostic::syntax(
-                        self.position(),
-                        format!("unexpected '{word}'; expected '{closing}' for this block"),
-                    ));
-                }
-                match style {
-                    BlockStyle::Compact => self.close(kind, opening)?,
-                    BlockStyle::Sentence => {
-                        self.take()?;
-                        self.finish_sentence()?;
-                    }
-                }
+            if self.closes_block(kind, opening, style)? {
                 return Ok((statements, BlockEnd::End));
             }
             if allow_else && self.at_word(else_word) {
@@ -1194,6 +1339,115 @@ impl Parser {
             result,
             body,
         }))
+    }
+
+    fn record(
+        &mut self,
+        opening: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
+        if depth > 0 {
+            return Err(Diagnostic::syntax(
+                opening,
+                "records can only be declared at top level",
+            ));
+        }
+        let name = self.record_name()?;
+        self.finish_header(style, "expected a newline after the record name")?;
+        let mut fields = Vec::new();
+        loop {
+            self.skip_newlines()?;
+            if !self.next_symbol(Symbol::Colon)
+                && self.closes_block(BlockKind::Record, opening, style)?
+            {
+                break;
+            }
+            let name = self.name()?;
+            self.require_symbol(Symbol::Colon, "expected ':' and a type after field name")?;
+            let kind = self.field_type()?;
+            fields.push(Field { name, kind });
+            self.finish_line("expected a newline after the field type")?;
+        }
+        if fields.is_empty() {
+            return Err(Diagnostic::syntax(
+                name.position,
+                format!("record '{}' needs at least one field", name.text),
+            ));
+        }
+        let id = self.record_id(Name {
+            text: name.text.clone(),
+            position: name.position,
+        });
+        Ok(Statement::Record(Record { id, name, fields }))
+    }
+
+    fn record_name(&mut self) -> Result<Name, Diagnostic> {
+        let token = self.take()?;
+        let TokenKind::Word(text) = token.kind else {
+            return Err(Diagnostic::syntax(
+                token.position,
+                "expected a record name after 'record'",
+            ));
+        };
+        if is_type_word(&text) {
+            return Err(Diagnostic::syntax(
+                token.position,
+                format!("'{text}' is a built-in type and cannot name a record"),
+            ));
+        }
+        if !is_record_name(&text) {
+            return Err(Diagnostic::syntax(
+                token.position,
+                "record names start with a capital letter, such as 'Student'",
+            ));
+        }
+        Ok(Name {
+            text,
+            position: token.position,
+        })
+    }
+
+    fn field_type(&mut self) -> Result<Type, Diagnostic> {
+        let kind = match self.front_word() {
+            Some("Integer") => Type::Integer,
+            Some("Text") => Type::Text,
+            Some("Boolean") => Type::Boolean,
+            Some("List")
+                if self.words_at(1, &["of", "Integer"]) || self.words_at(1, &["of", "Text"]) =>
+            {
+                return Ok(Type::List(self.list_type()?));
+            }
+            _ => {
+                return Err(Diagnostic::syntax(
+                    self.position(),
+                    "a field holds Integer, Text, Boolean, List of Integer, or List of Text",
+                ));
+            }
+        };
+        self.take()?;
+        Ok(kind)
+    }
+
+    fn update_statement(
+        &mut self,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
+        let name = self.name()?;
+        if !self.at_word("of") {
+            self.require_word("to", "expected 'to' after update target")?;
+            let value = self.statement_value(depth, style)?;
+            return Ok(Statement::Set { name, value });
+        }
+        self.take()?;
+        let target = self.name()?;
+        self.require_word("to", "expected 'to' after update target")?;
+        Ok(Statement::SetField(Box::new(FieldUpdate {
+            field: name,
+            target,
+            value: self.statement_value(depth, style)?,
+        })))
     }
 
     fn if_statement(
@@ -1298,7 +1552,7 @@ impl Parser {
                 ));
             }
         };
-        let style = if word.starts_with(|character: char| character.is_ascii_uppercase()) {
+        let style = if starts_with_capital(&word) {
             BlockStyle::Sentence
         } else {
             BlockStyle::Compact
@@ -1329,12 +1583,7 @@ impl Parser {
                 let value = self.statement_value(depth, style)?;
                 Ok(Statement::Declare { kind, name, value })
             }
-            "set" | "Set" => {
-                let name = self.name()?;
-                self.require_word("to", "expected 'to' after update target")?;
-                let value = self.statement_value(depth, style)?;
-                Ok(Statement::Set { name, value })
-            }
+            "set" | "Set" => self.update_statement(depth, style),
             "show" | "Show" if self.in_function => Err(Diagnostic::syntax(
                 token.position,
                 "show is not allowed inside a function; return the value and show it at top level",
@@ -1351,6 +1600,7 @@ impl Parser {
             "repeat" | "Repeat" => self.repeat_statement(token.position, depth, style),
             "for" => self.for_statement(token.position, depth),
             "function" | "Function" => self.function(token.position, depth, style),
+            "record" | "Record" => self.record(token.position, depth, style),
             "end" | "End" => Err(Diagnostic::syntax(
                 token.position,
                 format!("unexpected '{word}'; no block is open"),
@@ -1365,7 +1615,7 @@ impl Parser {
             )),
             _ => Err(Diagnostic::syntax(
                 token.position,
-                "expected 'let', 'var', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'return', or 'function'; use 'set' to update an existing binding",
+                "expected 'let', 'var', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'return', 'function', or 'record'; use 'set' to update an existing binding",
             )),
         }
     }
@@ -1402,6 +1652,18 @@ fn is_reserved(word: &str) -> bool {
             | "quotient"
             | "remainder"
     )
+}
+
+fn starts_with_capital(word: &str) -> bool {
+    word.starts_with(|first: char| first.is_ascii_uppercase())
+}
+
+fn is_type_word(word: &str) -> bool {
+    matches!(word, "Text" | "Integer" | "Boolean" | "List" | "Dictionary")
+}
+
+fn is_record_name(word: &str) -> bool {
+    starts_with_capital(word) && !is_type_word(word)
 }
 
 fn is_comparison(operator: BinaryOperator) -> bool {
@@ -1472,17 +1734,21 @@ fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
     }
 }
 
-pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, Diagnostic> {
+pub(crate) fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
     let mut parser = Parser {
         tokens: tokens.into(),
         last_position: Position { line: 1, column: 1 },
         in_function: false,
+        record_names: Vec::new(),
     };
     let mut statements = Vec::new();
     loop {
         parser.skip_newlines()?;
         if parser.at_end() {
-            return Ok(statements);
+            return Ok(Program {
+                statements,
+                record_names: parser.record_names,
+            });
         }
         statements.push(parser.statement(0)?);
         parser.finish_line("expected a newline after the statement")?;

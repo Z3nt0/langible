@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
-use crate::ast::{BinaryOperator, ListEnd, Update};
+use crate::ast::{BinaryOperator, ListEnd, Record, Type, Update};
 use crate::validate::{
-    BindingId, FunctionId, Type, TypedExpression, TypedStage, ValidatedFunction, ValidatedProgram,
-    ValidatedStatement, Value,
+    BindingId, FieldId, FunctionId, TypedExpression, TypedStage, ValidatedFunction,
+    ValidatedProgram, ValidatedStatement, Value,
 };
 
 const PRELUDE: &str = r#"use std::collections::{HashMap, hash_map::Entry};
@@ -43,18 +43,18 @@ fn _ngbl_show_list<T: _NgblField>(output: &mut impl Write, values: &[T]) -> io::
     writeln!(output, "{}", values.field())
 }
 
-fn _ngbl_list_item<T: Copy>(position: i64, values: &[T], line: usize, column: usize) -> Result<T, _NgblError> {
+fn _ngbl_list_item<T: Clone>(position: i64, values: &[T], line: usize, column: usize) -> Result<T, _NgblError> {
     position.checked_sub(1)
         .and_then(|offset| usize::try_from(offset).ok())
         .and_then(|offset| values.get(offset))
-        .copied()
+        .cloned()
         .ok_or_else(|| _ngbl_error(line, column,
             format!("position {position} is out of range for a list of length {}", values.len())))
 }
 
-fn _ngbl_end_item<T: Copy>(values: &[T], first: bool, line: usize, column: usize) -> Result<T, _NgblError> {
+fn _ngbl_end_item<T: Clone>(values: &[T], first: bool, line: usize, column: usize) -> Result<T, _NgblError> {
     let item = if first { values.first() } else { values.last() };
-    item.copied().ok_or_else(|| _ngbl_error(line, column,
+    item.cloned().ok_or_else(|| _ngbl_error(line, column,
         format!("cannot read the {} item of an empty list", _ngbl_end(first))))
 }
 
@@ -225,7 +225,7 @@ fn expression(value: &TypedExpression) -> String {
         Value::Integer(number) => format!("{number}_i64"),
         Value::Boolean(value) => format!("{value}"),
         Value::Binding(BindingId(id)) => {
-            if is_collection(value.kind) {
+            if is_compound(value.kind) {
                 format!("_binding_{id}.clone()")
             } else {
                 format!("_binding_{id}")
@@ -294,7 +294,7 @@ fn expression(value: &TypedExpression) -> String {
             let mut arguments: Vec<_> = arguments
                 .iter()
                 .map(|argument| {
-                    if is_collection(argument.kind) {
+                    if is_compound(argument.kind) {
                         reference(argument)
                     } else {
                         expression(argument)
@@ -337,6 +337,8 @@ fn expression(value: &TypedExpression) -> String {
                 BinaryOperator::Or => format!("({left} || {right})"),
             }
         }
+        Value::Record(values) => record_value(value.kind, values),
+        Value::Field { source, field } => field_read(value.kind, source, *field),
         Value::Collection {
             item,
             source,
@@ -394,7 +396,7 @@ fn list_removal(source: &TypedExpression, end: ListEnd, line: usize, column: usi
 fn item_rust_type(kind: Type) -> String {
     match kind {
         Type::List(item) => item.kind().rust_type(),
-        Type::Text | Type::Integer | Type::Boolean | Type::Dictionary(..) => {
+        Type::Text | Type::Integer | Type::Boolean | Type::Dictionary(..) | Type::Record(_) => {
             unreachable!("list literals always have a list type")
         }
     }
@@ -404,8 +406,8 @@ fn is_first(end: ListEnd) -> bool {
     matches!(end, ListEnd::First)
 }
 
-fn is_collection(kind: Type) -> bool {
-    matches!(kind, Type::List(_) | Type::Dictionary(..))
+fn is_compound(kind: Type) -> bool {
+    matches!(kind, Type::List(_) | Type::Dictionary(..) | Type::Record(_))
 }
 
 fn update_operation(operation: &Update<TypedExpression>) -> String {
@@ -449,18 +451,45 @@ fn collection(
     rust
 }
 
+fn record_value(kind: Type, values: &[(FieldId, TypedExpression)]) -> String {
+    let fields: Vec<_> = values
+        .iter()
+        .map(|(FieldId(field), value)| format!("_field_{field}: {}", expression(value)))
+        .collect();
+    format!("{} {{ {} }}", kind.rust_type(), fields.join(", "))
+}
+
+fn field_read(kind: Type, source: &TypedExpression, field: FieldId) -> String {
+    match place(source) {
+        Some(source) if is_compound(kind) => format!("{}.clone()", field_place(&source, field)),
+        Some(source) => field_place(&source, field),
+        None => field_place(&format!("({})", expression(source)), field),
+    }
+}
+
+fn field_place(record: &str, FieldId(field): FieldId) -> String {
+    format!("{record}._field_{field}")
+}
+
+fn place(value: &TypedExpression) -> Option<String> {
+    match &value.value {
+        Value::Binding(BindingId(id)) => Some(format!("_binding_{id}")),
+        Value::Field { source, field } => place(source).map(|source| field_place(&source, *field)),
+        _ => None,
+    }
+}
+
 fn reference(value: &TypedExpression) -> String {
-    if let Value::Binding(BindingId(id)) = value.value {
-        format!("&_binding_{id}")
-    } else {
-        format!("&({})", expression(value))
+    match place(value) {
+        Some(place) => format!("&{place}"),
+        None => format!("&({})", expression(value)),
     }
 }
 
 fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<BindingId>) {
     for statement in statements {
         match statement {
-            ValidatedStatement::Set { id, .. } => {
+            ValidatedStatement::Set { id, .. } | ValidatedStatement::SetField { id, .. } => {
                 updated.insert(*id);
             }
             ValidatedStatement::If {
@@ -491,32 +520,35 @@ struct Bindings {
     parameters: HashSet<BindingId>,
 }
 
-fn update_in_place(target: BindingId, value: &TypedExpression) -> Option<String> {
+fn assignment(target: &str, value: &TypedExpression) -> String {
+    update_in_place(target, value).unwrap_or_else(|| format!("{target} = {};\n", expression(value)))
+}
+
+fn update_in_place(target: &str, value: &TypedExpression) -> Option<String> {
     let source = match &value.value {
         Value::Update { source, .. }
         | Value::Append { source, .. }
         | Value::RemoveEnd { source, .. } => source,
         _ => return None,
     };
-    if !matches!(source.value, Value::Binding(id) if id == target) {
+    if place(source).as_deref() != Some(target) {
         return None;
     }
-    let BindingId(id) = target;
     let line = value.position.line;
     let column = value.position.column;
     match &value.value {
         Value::Update { key, operation, .. } => Some(format!(
-            "{{\nlet _key = {};\nlet _operation = {};\n_ngbl_update(&mut _binding_{id}, _key, _operation, {line}, {column})?;\n}}\n",
+            "{{\nlet _key = {};\nlet _operation = {};\n_ngbl_update(&mut {target}, _key, _operation, {line}, {column})?;\n}}\n",
             expression(key),
             update_operation(operation)
         )),
         Value::Append { value: item, .. } => Some(format!(
-            "{{\nlet _value: {} = {};\n_binding_{id}.push(_value);\n}}\n",
+            "{{\nlet _value: {} = {};\n{target}.push(_value);\n}}\n",
             item.kind.rust_type(),
             expression(item)
         )),
         Value::RemoveEnd { end, .. } => Some(format!(
-            "_ngbl_remove_end(&mut _binding_{id}, {}, {line}, {column})?;\n",
+            "_ngbl_remove_end(&mut {target}, {}, {line}, {column})?;\n",
             is_first(*end)
         )),
         _ => None,
@@ -542,7 +574,7 @@ fn loop_source(source: &TypedExpression, body: &[ValidatedStatement]) -> String 
 
 fn returned(value: &TypedExpression, bindings: &Bindings) -> String {
     match value.value {
-        Value::Binding(id) if is_collection(value.kind) && !bindings.parameters.contains(&id) => {
+        Value::Binding(id) if is_compound(value.kind) && !bindings.parameters.contains(&id) => {
             format!("_binding_{}", id.0)
         }
         _ => expression(value),
@@ -568,9 +600,11 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                 ));
             }
             ValidatedStatement::Set { id, value } => {
-                let assignment = update_in_place(*id, value)
-                    .unwrap_or_else(|| format!("_binding_{} = {};\n", id.0, expression(value)));
-                rust.push_str(&assignment);
+                rust.push_str(&assignment(&format!("_binding_{}", id.0), value));
+            }
+            ValidatedStatement::SetField { id, field, value } => {
+                let target = field_place(&format!("_binding_{}", id.0), *field);
+                rust.push_str(&assignment(&target, value));
             }
             ValidatedStatement::Show(value) => {
                 let operation = match value.kind {
@@ -582,6 +616,12 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                     }
                     Type::Dictionary(..) => {
                         format!("_ngbl_show_dictionary(_output, {})", reference(value))
+                    }
+                    Type::Record(_) => {
+                        format!(
+                            "writeln!(_output, \"{{}}\", ({}).field())",
+                            reference(value)
+                        )
                     }
                 };
                 rust.push_str(&format!(
@@ -643,13 +683,31 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
     }
 }
 
+fn record(rust: &mut String, record: &Record) {
+    let kind = Type::Record(record.id).rust_type();
+    let mut declarations = String::new();
+    let mut labels = Vec::with_capacity(record.fields.len());
+    let mut values = Vec::with_capacity(record.fields.len());
+    for (index, field) in record.fields.iter().enumerate() {
+        declarations.push_str(&format!("_field_{index}: {},\n", field.kind.rust_type()));
+        labels.push(format!("{}: {{}}", field.name.text));
+        values.push(format!("self._field_{index}.field()"));
+    }
+    rust.push_str(&format!(
+        "\n#[derive(Clone)]\nstruct {kind} {{\n{declarations}}}\n\nimpl _NgblField for {kind} {{\nfn field(&self) -> String {{\nformat!(\"{}({})\", {})\n}}\n}}\n",
+        record.name.text,
+        labels.join(", "),
+        values.join(", ")
+    ));
+}
+
 fn function(rust: &mut String, function: &ValidatedFunction, bindings: &Bindings) {
     let FunctionId(id) = function.id;
     let mut parameters: Vec<_> = function
         .parameters
         .iter()
         .map(|(BindingId(binding), kind)| {
-            let borrow = if is_collection(*kind) { "&" } else { "" };
+            let borrow = if is_compound(*kind) { "&" } else { "" };
             format!("_binding_{binding}: {borrow}{}", kind.rust_type())
         })
         .collect();
@@ -676,6 +734,9 @@ pub(crate) fn generate(program: &ValidatedProgram) -> String {
             .extend(function.parameters.iter().map(|(id, _)| *id));
     }
     let mut rust = String::from(PRELUDE);
+    for declared in &program.records {
+        record(&mut rust, declared);
+    }
     for validated in &program.functions {
         function(&mut rust, validated, &bindings);
     }
