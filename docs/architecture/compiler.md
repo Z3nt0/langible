@@ -27,7 +27,7 @@ Rust syntax or semantic rule.
 | `lexer` | Recognize tokens and retain source positions |
 | `parser` | Produce source statements, blocks, and expressions; check `end` labels and function-only statements |
 | `formatter` | Lay out the original tokens from the parser's layout marks, and check the result |
-| `validate` | Resolve names and function signatures, infer types, enforce lexical scopes, binding updates, and return coverage |
+| `validate` | Resolve names and function signatures, infer types, enforce lexical scopes, binding updates, return coverage, and declared failures |
 | `codegen` | Emit Rust functions and statements from validated input, escaping text as data |
 | `prelude` | Select the runtime helpers that a generated program needs |
 | `driver` | Stage files, invoke `rustc`, publish outputs, execute on `run`, clean up |
@@ -156,6 +156,15 @@ nesting level at any length. `for each` stores its source in a local
 before looping, which gives the snapshot rule. `and`/`or` lower to Rust's
 short-circuiting operators.
 
+A function that can [fail](../specs/recoverable-errors.md) lowers to a Rust function
+returning `Result<Result<T, R>, _NgblError>`, where `R` is the structure of its failure
+record. The outer `Err` is a runtime error, which every call still passes on with `?`,
+so `try` only ever sees the inner result. A `try` expression or block matches on that
+inner result. The validator decides where a failure goes: `fail with` and
+`otherwise fail` return it from the enclosing function, or at top level turn it into a
+runtime error at their source position. Functions that cannot fail generate the same
+Rust as before.
+
 Blocks and expressions share one 128-level nesting budget in the parser. Recursive
 descent at that limit measured up to about 800 KiB of stack in debug builds and
 240 KiB in release, while the Windows main thread provides 1 MiB. The CLI runs on a
@@ -175,8 +184,11 @@ these frames small:
 - Move checks and messages that surround a nested call into functions that return
   before the call.
 - Pass nested expressions and large statements as boxes instead of moving them out
-  in the dispatching function. `Read`, `ForEach`, and `FieldUpdate` are boxed in
-  the syntax tree because they would enlarge every `Statement`.
+  in the dispatching function. `Read`, `ForEach`, `FieldUpdate`, `TryBlock`, and
+  `Fail` are boxed in the syntax tree because they would enlarge every `Statement`
+  or the frames that match on it.
+- Build the part of a block that comes before its bodies in a function that returns
+  first. `try_header` and `open_success_branch` do this for `try` blocks.
 
 A [guard test](../development/testing.md#recursion-stack) compiles nested programs
 with a 1 MiB stack and fails when these frames grow past it.
@@ -196,8 +208,8 @@ parser records a `LayoutMark` for the roles that a token alone does not show:
 | Role | Marked token |
 | --- | --- |
 | `OpenBody` | The line break after a construct's opening line |
-| `CloseBody` | The `end`, `End`, `else`, or `Else` that ends a body |
-| `CallOpening` | The `(` of a call, `quotient` or `remainder`, a new record, or a function declaration |
+| `CloseBody` | The `end`, `End`, `else`, `Else`, `otherwise`, or `Otherwise` that ends a body |
+| `CallOpening` | The `(` of a call, including one after `try`, `quotient` or `remainder`, a new record, or a function declaration |
 | `Negate` | A `-` that negates one value |
 | `ItemSeparator` | A `,` between list items, call arguments, or the values of a new record |
 

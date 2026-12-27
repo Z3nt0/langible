@@ -45,8 +45,9 @@ skip intervening blocks. Report the closing position and identify the opening
 position, for example, `this 'end for' closes an 'if' opened at 4:9`.
 
 `end if` closes the whole conditional, including its `else` branch and any
-[`else if` branches](#else-if-chains). `otherwise` is not supported; nested conditionals
-remain available. Indentation formats source but does not create scope.
+[`else if` branches](#else-if-chains). `otherwise` is not a spelling of `else`; nested
+conditionals remain available. The [recoverable errors contract](recoverable-errors.md)
+uses it in `try` blocks and adds `end try`. Indentation formats source but does not create scope.
 
 ## `else if` chains
 
@@ -129,7 +130,8 @@ functions, closures, and generic functions are excluded. Signatures are availabl
 for forward calls and mutual recursion, subject to any constant-capture rules.
 
 A value function declares `returns Type` and uses explicit `return expression`.
-Every reachable exit must return that type. Returning without a value, returning
+Every reachable exit must return that type, or fail as the
+[recoverable errors contract](recoverable-errors.md) describes. Returning without a value, returning
 the wrong type, and falling through the function are check errors. A return inside
 a loop alone does not establish coverage because the loop may execute zero times.
 Both branches returning can establish coverage for a conditional with an `else`.

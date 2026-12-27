@@ -22,7 +22,7 @@ baseline and remaining proposals.
 - The reserved names are `let`, `var`, `set`, `to`, `show`, `end`, `true`,
   `false`, `not`, `and`, `or`, `quotient`, and `remainder`. Other words are
   contextual. For example, `is`, `repeat`, `times`, `from`, `take`, `lookup`,
-  `first`, `item`, `record`, `of`, `List`, and `empty` are available as names. The parser
+  `first`, `item`, `record`, `of`, `try`, `fail`, `List`, and `empty` are available as names. The parser
   recognizes their special meanings in the corresponding forms.
 - A text literal is double-quoted Unicode text. Escape a quote with `\"`, a
   backslash with `\\`, LF with `\n`, CR with `\r`, and a tab with `\t`. Raw
@@ -130,7 +130,7 @@ associate left to right. The levels below run from strongest to weakest.
 
 | Level | Forms |
 | --- | --- |
-| Primary | Literals, names, calls, parenthesized expressions, list reads, field reads, records, dictionary lookup, pipelines |
+| Primary | Literals, names, calls, parenthesized expressions, list reads, field reads, records, dictionary lookup, `try` with a fallback, pipelines |
 | Unary arithmetic | `-` |
 | Multiplication | `*` |
 | Addition and subtraction | `+`, `-` |
@@ -181,10 +181,11 @@ undergo name and type checking. [Boolean grouping](../specs/readability-revision
 | `repeat count times` | `Repeat count times:` | Evaluate the integer count once and run that many rounds |
 | `for each item in list` | | Evaluate the list once and visit its snapshot in order, including duplicates |
 | `for each key, value in dictionary` | | Evaluate the dictionary once and visit its snapshot in insertion order |
+| `try call as name`, `otherwise as name` | `Try call as name:`, `Otherwise as name:` | Run the first block with the result, or the second block with the [failure](#recoverable-errors) |
 
 Each block header is followed by a newline. Compact blocks close with bare
 `end` or their matching label, such as `end if`, `end while`, `end repeat`,
-`end for`, `end function`, `end from`, `end dictionary`, or `end record`. Sentence blocks
+`end for`, `end function`, `end from`, `end dictionary`, `end record`, or `end try`. Sentence blocks
 close with `End.`. Each closing closes the innermost block and follows its
 opener's style. `else if` is on one line and shares a closing with the opening
 `if`. An `if` on the line after `else` opens a separate nested block. Blocks
@@ -219,7 +220,8 @@ declaration.
 `return expression` or `Return expression.` exits the whole function and
 must supply its declared result type. Every path needs a result. For the
 coverage check, a `return` closes a path, and so does an `if` with a final
-`else` when all branches return. A return found only inside a loop does not
+`else` when all branches return. A [`fail`](#recoverable-errors) closes a path as a
+`return` does, and so does a `try` block when both branches close it. A return found only inside a loop does not
 establish coverage. Unreachable source is still checked. Top-level `return`
 and stand-alone function calls are check errors.
 
@@ -410,6 +412,82 @@ end record
 show Student(name: "Ana")
 ```
 
+## Recoverable errors
+
+A function that can fail names one record after its result type:
+`returns Type or fails with Record`. `fail with expression` or
+`Fail with expression.` evaluates a value of that record type and leaves the
+function at once, including from inside loops and blocks.
+
+Every call to such a function is written after `try`, which covers only that call.
+A call that can fail inside its arguments needs its own `try`. `try` before a call
+that cannot fail is a check error.
+
+| Form | Meaning |
+| --- | --- |
+| `try call otherwise fallback` | Use the result, or evaluate the fallback if the call fails |
+| `try call otherwise fail` | Use the result, or leave the current function with the same failure |
+| `try call as value` ... `otherwise as problem` ... `end try` | Run the first block on success and the second on failure |
+
+The first two forms are expressions. The fallback has the function's result type and
+groups as in `lookup`, so parenthesize a compound fallback. With `otherwise fail`, the
+current function must declare the same record. Write `otherwise (fail)` to use a
+binding named `fail`.
+
+A statement that starts with `try` is a block. `as value` names the result in the
+first block only, and `as problem` names the failure in the second block only. Both
+names are fixed. `otherwise` is required, and its `as problem` is optional. The
+sentence form is `Try call as value:`, `Otherwise as problem:`, and `End.`. A failure
+raised inside either block leaves the enclosing function.
+
+At top level, `fail with` and `otherwise fail` accept any record and stop the program
+with an [`unhandled failure`](#runtime-errors). `try` does not handle runtime errors,
+such as an overflow, or a failed `read`.
+[Recoverable errors contract](../specs/recoverable-errors.md).
+
+```ngbl
+record TooLow
+    score: Integer
+end record
+
+function checked(score: Integer) returns Integer or fails with TooLow
+    if score < 0
+        fail with TooLow(score: score)
+    end if
+    return score
+end function
+
+function total(first_score: Integer, second_score: Integer) returns Integer or fails with TooLow
+    let first_checked = try checked(first_score) otherwise fail
+    let second_checked = try checked(second_score) otherwise fail
+    return first_checked + second_checked
+end function
+
+show try total(72, 19) otherwise 0
+show try total(72, -5) otherwise 0
+try total(72, -5) as sum
+    show sum
+otherwise as problem
+    show score of problem
+end try
+```
+
+```text
+91
+0
+-5
+```
+
+```ngbl fails
+record TooLow
+    score: Integer
+end record
+function checked(score: Integer) returns Integer or fails with TooLow
+    return score
+end function
+show checked(5)
+```
+
 ## Pipelines
 
 `from item in expression` opens a pipeline expression over a `List of Integer`.
@@ -524,10 +602,11 @@ already have been written. In the table, braces mark substituted values.
 | Negative pipeline count | `take count must not be negative` | `take` |
 | Negative repeat count | `repeat count must not be negative` | Count expression |
 | More than 128 active function calls | `function call depth exceeds 128` | Called function name |
+| Failure that nothing handles | `unhandled failure: {record}` | `try` that passed it on, or `fail` |
 | Output write failure | `could not write output` | Displayed expression |
 
-Dictionary error messages format keys as in dictionary output, including
-quotes and escapes for text keys.
+An unhandled failure shows its record as `show` does. Dictionary error messages
+format keys as in dictionary output, including quotes and escapes for text keys.
 
 The argument count is checked before any output. A missing argument points to
 the first read of the lowest missing position used by the program. An extra

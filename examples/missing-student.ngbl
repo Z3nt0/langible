@@ -1,0 +1,40 @@
+record Student
+    name: Text
+    score: Integer
+end record
+
+record MissingStudent
+    name: Text
+end record
+
+function find_student(wanted: Text, students: List of Student) returns Student or fails with MissingStudent
+    for each student in students
+        if name of student is wanted
+            return student
+        end if
+    end for
+    fail with MissingStudent(name: wanted)
+end function
+
+function points_between(first_name: Text, second_name: Text, students: List of Student) returns Integer or fails with MissingStudent
+    let first_student = try find_student(first_name, students) otherwise fail
+    let second_student = try find_student(second_name, students) otherwise fail
+    return score of first_student - score of second_student
+end function
+
+let students = [
+    Student(name: "Ana", score: 72),
+    Student(name: "Ben", score: 91)
+]
+
+for each wanted in ["Ben", "Zed"]
+    try find_student(wanted, students) as student
+        show student
+    otherwise as problem
+        show "No student has this name"
+        show name of problem
+    end try
+end for
+
+show try points_between("Ben", "Ana", students) otherwise 0
+show try points_between("Ben", "Zed", students) otherwise 0

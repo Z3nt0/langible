@@ -1,14 +1,16 @@
 # Recoverable errors
 
-Status: approved language contract, 2026-12-27 (not yet implemented). The creator
-approved the recommended option of each decision, D1 to D10. The rules and
-acceptance cases follow those options.
+Status: implemented language contract, 2026-12-27. The creator approved the
+recommended option of each decision, D1 to D10, before implementation.
+`tests/recoverable_errors.rs` encodes the acceptance cases below. The rules for
+`change` parameters wait for the [ownership contract](ownership.md).
 
 This contract extends the [functions and control-flow contract](functions-and-control-flow.md)
 and depends on [named records](records.md). It is the second of three contracts for
 [roadmap milestone 4](../roadmap.md#4-model-larger-programs-and-typed-errors). The
 [worked example](modules.md#worked-example) handles a failure raised in another
-file.
+file, and the [missing student example](../../examples/missing-student.ngbl) is its
+single-file version.
 
 ## Problem
 

@@ -114,6 +114,31 @@ show ana
 
 This prints `Student(name: "Ana", score: 95)`.
 
+A function can [fail](docs/specs/recoverable-errors.md), and each call says what
+happens then.
+
+```text
+record MissingName
+    name: Text
+end record
+
+function score_for(name: Text, scores: Dictionary of Text to Integer) returns Integer or fails with MissingName
+    if not (scores has key name)
+        fail with MissingName(name: name)
+    end if
+    return lookup name in scores otherwise 0
+end function
+
+try score_for("Zed", dictionary "Ana" to 91 end) as score
+    show score
+otherwise as problem
+    show name of problem
+end try
+```
+
+This prints `Zed`. A call that could fail without `try` is reported before the
+program runs.
+
 ## Status
 
 The compiler supports text, checked signed 64-bit integers, arithmetic and integer
@@ -124,7 +149,9 @@ preserved unless a stage explicitly removes occurrences. A list can
 [add an item](docs/specs/list-updates.md) at the end and read or remove its
 first or last item. Lists can also [hold text](docs/specs/text-lists.md), such as
 place names in a graph. [Named records](docs/specs/records.md) hold fields of
-different types, and lists and dictionaries can hold records.
+different types, and lists and dictionaries can hold records. A function can declare
+a [recoverable error](docs/specs/recoverable-errors.md), and every call to it uses
+`try` to handle the failure, replace it with a fallback, or pass it on.
 
 Top-level [`read` declarations](docs/specs/external-inputs.md) accept text or
 integer arguments and load UTF-8 files into ordered dictionaries of names and
@@ -155,6 +182,7 @@ cargo run --locked --offline -- run examples/sentence-pipeline.ngbl
 cargo run --locked --offline -- run examples/functions.ngbl
 cargo run --locked --offline -- run examples/dictionaries.ngbl
 cargo run --locked --offline -- run examples/student-roster.ngbl
+cargo run --locked --offline -- run examples/missing-student.ngbl
 ```
 
 The [example](examples/hello.ngbl) updates a text binding and prints:
@@ -208,6 +236,7 @@ defines the layout and the JSON fields.
 - [Numbers and collections contract](docs/specs/numbers-and-collections.md)
 - [Dictionary contract](docs/specs/dictionaries.md)
 - [Record contract](docs/specs/records.md)
+- [Recoverable errors contract](docs/specs/recoverable-errors.md)
 - [Formatter and editor diagnostics contract](docs/specs/formatter-and-editor-diagnostics.md)
 - [Compiler architecture](docs/architecture/compiler.md)
 - [Developer preview](docs/development/developer-preview.md)

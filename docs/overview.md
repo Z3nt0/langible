@@ -18,7 +18,9 @@ The approved [readability revisions](specs/readability-revisions.md) replace
 integer `/` and `%` with `quotient` and `remainder` and require explicit Boolean
 grouping. The [dictionary contract](specs/dictionaries.md) adds ordered key-value pairs,
 explicit updates, and lookups with a required fallback. The
-[record contract](specs/records.md) adds declared types with named fields.
+[record contract](specs/records.md) adds declared types with named fields, and the
+[recoverable errors contract](specs/recoverable-errors.md) lets a function declare a
+failure that its callers must handle.
 Rust-comparable runtime performance is a target. The
 [performance baseline](development/performance.md) meets it for arithmetic but not
 for function calls, list pipelines, or dictionaries.
@@ -57,6 +59,6 @@ network integrations. Rust and the platform linker are build-time requirements.
   installs from source with Cargo. The source is licensed under MIT.
 
 The compiler can check, build, and run `.ngbl` programs using text, integers,
-Booleans, integer and text lists, dictionaries, and named records. Programs can read
+Booleans, integer and text lists, dictionaries, named records, and recoverable errors. Programs can read
 [arguments and UTF-8 roster files](specs/external-inputs.md). The broader language
 specification remains incomplete.

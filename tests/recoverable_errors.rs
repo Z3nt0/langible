@@ -113,6 +113,20 @@ end try
 }
 
 #[test]
+fn missing_student_example_handles_and_replaces_failures() {
+    let source = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/missing-student.ngbl"
+    ))
+    .expect("read the missing-student example");
+    run(
+        &source,
+        "Student(name: \"Ben\", score: 91)\nNo student has this name\nZed\n19\n0\n",
+        "",
+    );
+}
+
+#[test]
 fn a_fallback_replaces_a_failure_and_groups_like_lookup() {
     run_checked(
         r#"show try checked(5) otherwise 0

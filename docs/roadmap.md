@@ -36,6 +36,9 @@ resource lifetime, and the cost of operations.
   [routes between named places](../examples/named-routes.ngbl), and
   [tree traversal](../examples/tree-traversal.ngbl). See the
   [capability checklist](development/checklist.md) for further details.
+- [Recoverable errors](specs/recoverable-errors.md) let a function declare a failure
+  record. Every call that can fail is marked with `try` and says what happens next,
+  as in the [missing student example](../examples/missing-student.ngbl).
 - `langible format` rewrites a file in one layout, and
   `langible check --message-format json` reports errors to editors. See the
   [formatter and editor diagnostics contract](specs/formatter-and-editor-diagnostics.md).
@@ -71,8 +74,8 @@ listing it as supported.
 
 ## 4. Model larger programs and typed errors
 
-[Named records](specs/records.md) are implemented. Implement the approved contracts for
-[modules](specs/modules.md) and [recoverable errors](specs/recoverable-errors.md),
+[Named records](specs/records.md) and [recoverable errors](specs/recoverable-errors.md)
+are implemented. Implement the approved contract for [modules](specs/modules.md),
 and draft variants. Add generic types and functions when a concrete reuse case calls for
 them. Extend the grammar and semantic specification with each accepted slice.
 Exercise a multi-file program that uses a shared type, handles an error, and

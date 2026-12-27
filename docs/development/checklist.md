@@ -42,6 +42,9 @@ examples. Open items are candidates to consider as the language develops.
 - [x] Group named values in records, read and change their fields, and hold
   records in lists and dictionaries, under the [record contract](../specs/records.md).
   See the [student roster example](../../examples/student-roster.ngbl).
+- [x] Declare that a function can fail, and handle, replace, or pass on the failure
+  at each call, under the [recoverable errors contract](../specs/recoverable-errors.md).
+  See the [missing student example](../../examples/missing-student.ngbl).
 - [ ] Define additional collection types as programs need richer data.
 - [ ] Define modules and imports for sharing code across source files.
 

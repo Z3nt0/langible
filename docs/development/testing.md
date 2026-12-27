@@ -112,6 +112,18 @@ first `record` line, and the others at a record name used as a type or at the ol
 `List of` and unknown-statement messages. The test for the example was added with
 the example, after the feature.
 
+`tests/recoverable_errors.rs` covers the
+[recoverable errors contract](../specs/recoverable-errors.md): fallbacks and their
+grouping, `try` blocks in both forms, passing a failure on, failing from loops and
+nested blocks, return coverage, values left unchanged by a failed call, unhandled
+failures, runtime errors that stay unhandled, the call limit, names such as `try` and
+`fail`, exact diagnostics, and nesting limits. Its first 25 tests failed before
+implementation. All but one stopped at `or fails with` in a signature. The other
+found `try` and `fail` missing from the unknown-statement message. The test for the
+[missing student](../../examples/missing-student.ngbl) example was added with the
+example. The rule that changes made through `change` survive a failure has no test
+until ownership is implemented.
+
 `tests/format.rs` covers `langible format` under the
 [formatter and editor diagnostics contract](../specs/formatter-and-editor-diagnostics.md):
 the specimens, `--check`, exit codes, and files that are already canonical, do not
@@ -120,7 +132,9 @@ example and benchmark program and changes its line endings, then requires the
 original bytes back. Tests for symbolic links and file modes run only on Unix, and
 the read-only test runs only on Windows. The cases for records and `read` statements
 first failed because the parser did not mark a new record's `(` and commas. Record
-declarations and `read` lines were already laid out correctly.
+declarations and `read` lines were already laid out correctly. The cases for
+[recoverable errors](../specs/recoverable-errors.md) first failed because the parser
+did not mark the `(` of a call after `try` or the `otherwise` line of a `try` block.
 
 `src/formatter/tests.rs` generates Rust before and after formatting with every
 position replaced by one value, and requires the same Rust or the same diagnostic. It
@@ -226,6 +240,10 @@ the recursive functions reduced these debug results:
 
 The largest debug result across all forms fell from 2,258 KiB to 799 KiB. In
 release, measured with Rust 1.100.1, it fell from 355 KiB to 239 KiB.
+
+Recoverable errors added four forms, measured on the same day in debug with Rust
+1.100.1: `try` blocks and `otherwise` blocks need 686 KiB, `try` expressions 760 KiB,
+and `try` fallbacks 672 KiB. The largest result, for `if` blocks, was 802 KiB.
 
 ## Developer preview
 
