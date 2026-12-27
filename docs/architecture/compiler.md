@@ -26,14 +26,18 @@ Rust syntax or semantic rule.
 | `main` | Parse CLI arguments, read UTF-8 source, render user-facing errors; run the compiler on a sized-stack thread |
 | `lexer` | Recognize tokens and retain source positions |
 | `parser` | Produce source statements, blocks, and expressions; check `end` labels and function-only statements |
+| `formatter` | Lay out the original tokens from the parser's layout marks, and check the result |
 | `validate` | Resolve names and function signatures, infer types, enforce lexical scopes, binding updates, and return coverage |
 | `codegen` | Emit Rust functions and statements from validated input, escaping text as data |
 | `driver` | Stage files, invoke `rustc`, publish outputs, execute on `run`, clean up |
 | `diagnostic` | Structured source diagnostics shared by frontend stages |
+| `format_file` | Replace a source file with its formatted text through a temporary file |
+| `json_diagnostics` | Write a diagnostic and its suggested fix as one line of JSON |
 
-The frontend library has no process or filesystem dependency. The driver consumes
-only validated generated source. `check` uses the frontend without invoking a
-backend. No source program is executed during `check` or `build`.
+The frontend library has no process or filesystem dependency. `format_file` and
+`json_diagnostics` belong to the CLI, not the library. The driver consumes only
+validated generated source. `check` and `format` use the frontend without invoking
+a backend. No source program is executed during `check` or `build`.
 
 Validated expressions carry text, integer, Boolean, list, dictionary, or record types. Generated
 scalars use `&'static str`, `i64`, or `bool`. Integer lists use
@@ -144,6 +148,42 @@ those.
 Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)
 measures dictionary updates, eager stages, and call checks.
+
+## Formatter and editor diagnostics
+
+These implement the
+[formatter and editor diagnostics contract](../specs/formatter-and-editor-diagnostics.md).
+The syntax tree drops `end` labels, redundant parentheses, and original spellings,
+so the formatter works on tokens. The lexer records each token's byte range, and the
+parser records a `LayoutMark` for the roles that a token alone does not show:
+
+| Role | Marked token |
+| --- | --- |
+| `OpenBody` | The line break after a construct's opening line |
+| `CloseBody` | The `end`, `End`, `else`, or `Else` that ends a body |
+| `CallOpening` | The `(` of a call, `quotient` or `remainder`, or function declaration |
+| `Negate` | A `-` that negates one value |
+| `ItemSeparator` | A `,` between list items or call arguments |
+
+The parser decides these roles because names such as `if` and `dictionary` are
+contextual. It records marks only for `format`. Marks appear in source order, at most
+one per token. A new construct with a body, a call-like `(`, or a separator needs its
+mark, or `format` gives it the wrong indentation or spacing.
+
+Before returning, the formatter lexes its result, compares every token's kind and
+spelling with the original, and parses the result. It also requires every mark to be
+used and every body and bracket to be closed. A mismatch is an internal formatter
+error, and the file stays unchanged.
+
+`format_file` writes the result to a new file beside the resolved target, copies the
+permissions, checks that the source has not changed since it was read, and renames
+the new file over the target. The rename creates a new file, so other hard links keep
+the old text. On Windows only the read-only attribute is copied. The replacement
+inherits its access control list from the directory.
+
+JSON output uses the same `compile` call and `Diagnostic` as human output, so
+positions and messages cannot differ. The rejected `==` and `!=` have their own
+`Diagnostic` variant, which is the only one that produces a fix.
 
 ## Files and processes
 

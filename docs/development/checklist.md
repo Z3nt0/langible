@@ -49,6 +49,9 @@ examples. Open items are candidates to consider as the language develops.
 
 - [x] Print results and use [compiler commands](commands.md) to check, build,
   and run a source file.
+- [x] Rewrite a source file in one layout with `langible format`, and report errors
+  to editors as JSON, under the
+  [formatter and editor diagnostics contract](../specs/formatter-and-editor-diagnostics.md).
 - [x] Build the first application, a [score report](../specs/score-report.md) with
   a sample roster, expected output, and an editable cutoff.
 - [x] Read [command-line arguments and UTF-8 files](../specs/external-inputs.md)

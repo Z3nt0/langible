@@ -542,6 +542,9 @@ including skipped lines in the count.
 | Command | Behavior |
 | --- | --- |
 | `langible check source.ngbl` | Check the program without invoking `rustc` or executing it. Success is silent. |
+| `langible check source.ngbl --message-format json` | Check the program and print one line of JSON on standard output, with an empty `diagnostics` array on success. |
+| `langible format source.ngbl` | Rewrite the file in the canonical layout. Only spaces, tabs, line breaks, and a leading byte order mark change. Success is silent. |
+| `langible format source.ngbl --check` | Print the path and exit 1 if the file would change. Write nothing to the file. |
 | `langible build source.ngbl [-o output]` | Compile a native executable without running it. The default output replaces `.ngbl` with the platform's executable extension, or removes it if the platform has none. Existing paths are protected from overwrite. |
 | `langible run source.ngbl [arguments...]` | Compile in temporary storage, forward every argument after the source path (including `--`), and propagate the program's exit status. |
 | `langible --help` | Print command usage. |
@@ -555,8 +558,11 @@ Successful commands exit 0. Source, I/O, toolchain, and cleanup errors exit 1.
 Invalid compiler usage exits 2. Program argument errors exit 1.
 `check` and `build` accept no program arguments and open no program input files.
 Source diagnostics have the format
-`<path>:<line>:<column>: error: <message>`.
-[CLI contract](../specs/first-compiler.md#commands).
+`<path>:<line>:<column>: error: <message>`. With `--message-format json`, a source
+diagnostic goes to standard output and other errors stay on standard error.
+`format` needs a file that parses, and leaves the file unchanged on any error.
+[CLI contract](../specs/first-compiler.md#commands) and
+[formatter and editor diagnostics](../specs/formatter-and-editor-diagnostics.md).
 
 ## Known discrepancies
 

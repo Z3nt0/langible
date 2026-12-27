@@ -13,6 +13,7 @@
   [plain wording contract](docs/specs/plain-wording.md),
   [record contract](docs/specs/records.md),
   [external inputs contract](docs/specs/external-inputs.md),
+  [formatter and editor diagnostics contract](docs/specs/formatter-and-editor-diagnostics.md),
   and [compiler architecture](docs/architecture/compiler.md) before changing compiler
   stages or the native build driver.
 - Preserve selected syntax conventions and the Rust-generation backend. Agree on
@@ -24,6 +25,9 @@
   broader language features remain unimplemented.
 - Use UTF-8 text and LF line endings for `.ngbl` files. Do not assume an existing
   programming language's grammar applies to Langible.
+- Keep checked-in programs in the layout that `langible format` writes. New syntax
+  needs layout marks in the parser, as described in the
+  [compiler architecture](docs/architecture/compiler.md#formatter-and-editor-diagnostics).
 - Maintain [commands](docs/development/commands.md) and
   [verification guidance](docs/development/testing.md) when adding tooling.
 - Keep implementation decisions and boundaries in project documentation. Link new

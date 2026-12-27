@@ -185,6 +185,17 @@ Existing output files are never overwritten; use a new output name for another
 build. `check` validates without invoking `rustc`. `run` compiles and executes in
 a temporary directory.
 
+Rewrite a program in the standard layout, or get errors as JSON for an editor:
+
+```sh
+cargo run --locked --offline -- format examples/hello.ngbl
+cargo run --locked --offline -- check examples/hello.ngbl --message-format json
+```
+
+`format` changes only spaces and line breaks. The
+[formatter and editor diagnostics contract](docs/specs/formatter-and-editor-diagnostics.md)
+defines the layout and the JSON fields.
+
 ## Project documents
 
 - [Overview and project structure](docs/overview.md)
@@ -196,6 +207,7 @@ a temporary directory.
 - [Numbers and collections contract](docs/specs/numbers-and-collections.md)
 - [Dictionary contract](docs/specs/dictionaries.md)
 - [Record contract](docs/specs/records.md)
+- [Formatter and editor diagnostics contract](docs/specs/formatter-and-editor-diagnostics.md)
 - [Compiler architecture](docs/architecture/compiler.md)
 - [Developer preview](docs/development/developer-preview.md)
 - [Local setup](docs/development/setup.md)

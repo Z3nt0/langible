@@ -33,6 +33,9 @@ benchmark with `cargo bench --no-run --locked` but does not run measurements.
 | --- | --- |
 | `cargo run --locked --offline -- --help` | Display CLI usage |
 | `cargo run --locked --offline -- check examples/hello.ngbl` | Check source without invoking a native backend |
+| `cargo run --locked --offline -- check examples/hello.ngbl --message-format json` | Check source and print the result as JSON for an editor |
+| `cargo run --locked --offline -- format examples/hello.ngbl` | Rewrite a source file in the canonical layout |
+| `cargo run --locked --offline -- format examples/hello.ngbl --check` | Print the path and exit 1 if the file would change, without writing it |
 | `cargo run --locked --offline -- run examples/hello.ngbl` | Compile and run the example in temporary storage |
 | `cargo run --locked --offline -- run examples/numbers.ngbl` | Exercise integer updates, arithmetic, and comparisons |
 | `cargo run --locked --offline -- run examples/collections.ngbl` | Exercise filtering, transformation, sorting, and take |
@@ -59,6 +62,21 @@ After the Windows build, execute `.\target\hello.exe` in PowerShell. Explicit
 outputs must have existing parent directories and must not already exist. Without
 `-o`, `build` replaces the source extension with the platform executable extension
 to choose an output name; it still refuses to overwrite an existing file.
+
+`format` needs a file that parses, but not one that passes `check`. Neither `format`
+nor JSON output needs `rustc`. The
+[formatter and editor diagnostics contract](../specs/formatter-and-editor-diagnostics.md)
+defines the layout, the JSON fields, and the exit codes.
+
+To check every checked-in program in Git Bash, run:
+
+```sh
+for file in examples/*.ngbl benches/workloads/*.ngbl; do
+    cargo run --quiet --locked --offline -- format "$file" --check
+done
+```
+
+It prints nothing when every file is canonical.
 
 `cargo run` launches the compiler; the later `run` is Langible's own subcommand.
 See the [first compiler contract](../specs/first-compiler.md) for CLI behavior and

@@ -1,6 +1,6 @@
 # Formatter and editor diagnostics
 
-Status: approved tooling contract, 2026-12-27.
+Status: implemented tooling contract, 2026-12-27.
 
 This contract covers the tooling named in [roadmap](../roadmap.md) milestone 9,
 "a formatter and editor diagnostics":
@@ -24,6 +24,8 @@ No reader has tested this layout.
   formatter or an indentation check as a candidate for this reason.
 - Every checked-in example and benchmark program indents by four spaces, uses
   spaces rather than tabs, and has no trailing spaces or repeated blank lines.
+  Two benchmark programs packed 20 list items on each line. They were rewritten
+  with one item per line, as [D4](#d4-line-breaks-inside-brackets) requires.
 - The lexer has no comment token. `#` is an unsupported character, and `//`
   reads as two division symbols.
 - Capitalization selects syntax. A statement that starts with a capital letter
@@ -61,7 +63,9 @@ prints.
 
 The new contents are written to a temporary file beside the source, which then
 replaces the source. A failure leaves the original file intact. The file keeps
-its permissions, and a symbolic link stays a link to the rewritten target.
+its permissions, and a symbolic link stays a link to the rewritten target. On
+Windows, a read-only file is reported as a write error, and other access rules
+come from the directory.
 
 With `--check`, `format` writes no file. A file that would change has its path
 printed on standard output, followed by LF.
@@ -335,8 +339,9 @@ give the intended spelling:
 | `==` | `is` |
 | `!=` | `is not` |
 
-The replacement includes a space on each side where the source has none, so
-`a==b` becomes `a is b`. Every other diagnostic has `"fix":null`. A fixed file
+The replacement includes a space on each side where the source has another
+character directly beside the operator, so `a==b` becomes `a is b`. It adds no
+space at the end of a line. Every other diagnostic has `"fix":null`. A fixed file
 can still have other errors.
 
 ### Exit codes
@@ -483,7 +488,9 @@ Decisions D1–D16 are approved as recommended. The approved options appear firs
   layout needs: construct boundaries, bracket kinds, and unary `-`.
 - `main` gains the two options, writes the replacement file, and writes JSON
   with its own string escaping, since the compiler has no dependencies.
-- `Diagnostic` gains an optional fix, set where `==` and `!=` are rejected.
+- `Diagnostic` gains a variant for the rejected `==` and `!=`. The JSON writer
+  derives the fix from it and the source line, so no other diagnostic carries
+  a fix.
 - The usage text, [command reference](../development/commands.md),
   [compiler architecture](../architecture/compiler.md), and `AGENTS.md` links
   are updated with the implementation.
@@ -495,7 +502,7 @@ stack notes in the [compiler architecture](../architecture/compiler.md).
 
 | Case | Expected outcome |
 | --- | --- |
-| `format --check` on every example | Exit 0, no output |
+| `format --check` on every example and benchmark program | Exit 0, no output |
 | Each example with indentation removed or changed to tabs, then formatted | The original bytes |
 | Formatting a formatted file | No change and no write |
 | CRLF file with a byte order mark and no final newline | LF, no mark, one final LF |

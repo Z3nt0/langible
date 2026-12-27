@@ -36,6 +36,9 @@ resource lifetime, and the cost of operations.
   [routes between named places](../examples/named-routes.ngbl), and
   [tree traversal](../examples/tree-traversal.ngbl). See the
   [capability checklist](development/checklist.md) for further details.
+- `langible format` rewrites a file in one layout, and
+  `langible check --message-format json` reports errors to editors. See the
+  [formatter and editor diagnostics contract](specs/formatter-and-editor-diagnostics.md).
 
 The milestones below are proposed. Agree on language behavior and executable
 acceptance cases before implementation.
@@ -126,8 +129,9 @@ benchmarks and publish measured results for each workload.
 Publish a versioned language specification, target support matrix, and
 compatibility policy. Add reproducible release builds, continuous verification
 on supported targets, compiler fuzzing, and performance regression checks.
-Prioritize a formatter and editor diagnostics, then define package manifests,
-dependency resolution, and lockfiles as multi-package projects need them.
+The [formatter and editor diagnostics](specs/formatter-and-editor-diagnostics.md)
+are available from the command line. Define package manifests, dependency
+resolution, and lockfiles as multi-package projects need them.
 Self-hosting is an optional later milestone once Langible can express and test
 its own compiler.
 
@@ -146,6 +150,6 @@ and the first ownership prototype.
 | Months 5–8 | Run a multi-file example that shares a type and handles a recoverable error. |
 | Months 9–12 | Draft copy, move, borrow, and cleanup rules. Prototype ownership analysis across branches and loops. |
 | Year 2 | Validate the first ownership and resource-lifetime rules, verify a small C interoperability example, and build a file-processing tool with an initial standard library. |
-| Year 3 | Validate basic concurrency on one workload, ship a formatter and editor diagnostics, and measure targeted optimizations. |
+| Year 3 | Validate basic concurrency on one workload, and measure targeted optimizations. |
 | Years 4–5 | Harden releases for the supported targets, publish a compatibility policy, and add package tooling as projects need it. |
 | Later | Consider self-hosting or a direct native backend when a concrete use case justifies the work. |

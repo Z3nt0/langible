@@ -112,6 +112,25 @@ first `record` line, and the others at a record name used as a type or at the ol
 `List of` and unknown-statement messages. The test for the example was added with
 the example, after the feature.
 
+`tests/format.rs` covers `langible format` under the
+[formatter and editor diagnostics contract](../specs/formatter-and-editor-diagnostics.md):
+the specimens, `--check`, exit codes, and files that are already canonical, do not
+parse, have a type error, or are read-only. It removes the indentation of every
+example and benchmark program and changes its line endings, then requires the
+original bytes back. Tests for symbolic links and file modes run only on Unix, and
+the read-only test runs only on Windows.
+
+`src/formatter/tests.rs` generates Rust before and after formatting with every
+position replaced by one value, and requires the same Rust or the same diagnostic. It
+covers the examples, benchmark programs, language reference, and multiline programs
+quoted in `tests/`.
+
+`tests/json_diagnostics.rs` compares the exact output of
+`check --message-format json`, including escaping, columns after `é`, `𝔸`, and tabs,
+fixes for `==` and `!=`, and tool failures that stay on standard error. The
+acceptance tests in both files first failed because the CLI rejected the new
+arguments. The test that rejects invalid arguments passed throughout.
+
 `tests/traversal.rs` runs the [breadth-first](../../examples/breadth-first-search.ngbl),
 [depth-first](../../examples/depth-first-search.ngbl), and
 [tree](../../examples/tree-traversal.ngbl) examples. It covers cycles, repeated
@@ -156,7 +175,10 @@ random characters, Langible tokens, and edits to sorted `.ngbl` files in
 or tokens, change indentation, or truncate the source. Each call to
 `langible::compile` must finish within 30 seconds without panicking and either
 generate Rust or report a positive line and column no later than one line past
-the source. The test never builds or runs the generated Rust.
+the source. Each case also goes through the formatter. A source that parses must
+keep its diagnostic, apart from positions, and must not change when formatted again.
+A source that does not parse must report the compiler's error. The test never builds
+or runs the generated Rust.
 
 For a longer run in Git Bash, use
 `LANGIBLE_FUZZ_CASES=200000 LANGIBLE_FUZZ_SEED=123 cargo test --locked --offline --test fuzz -- --nocapture`.
