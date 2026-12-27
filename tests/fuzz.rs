@@ -116,6 +116,20 @@ fn token_soup(rng: &mut SplitMix64) -> String {
             "change x:",
             "(change x,",
             "(x, change",
+            "give",
+            "give x",
+            "give x:",
+            "look x",
+        ],
+        &[
+            "resource",
+            "resource record",
+            "Resource record Student:",
+            "release",
+            "release x",
+            "Release x.",
+            "= give x",
+            "= look x",
         ],
         &[
             "read",
@@ -307,10 +321,20 @@ fn check(source: &str, seed: u64, case: u64) -> bool {
 
 fn message_without_position(error: Diagnostic) -> String {
     let message = error.to_string();
-    match message.split_once(", first declared at ") {
-        Some((message, _)) => message.to_owned(),
-        None => message,
-    }
+    let is_place = |word: &str| {
+        word.trim_end_matches([',', ';'])
+            .split_once(':')
+            .is_some_and(|(line, column)| {
+                [line, column]
+                    .iter()
+                    .all(|number| number.parse::<usize>().is_ok())
+            })
+    };
+    message
+        .split(' ')
+        .filter(|word| !is_place(word))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn check_format(source: &str, seed: u64, case: u64) {
