@@ -413,7 +413,7 @@ The old usage-error case in `tests/cli.rs` moved to a test of this count message
 ### Later migration
 
 Recoverable errors belong to [roadmap](../roadmap.md) milestone 4 and have their
-own draft. This contract is meant to fit them without changing its programs:
+[own contract](recoverable-errors.md). This contract is meant to fit them without changing its programs:
 
 - A `read` with no handler keeps stopping the program with the messages above.
   Handling a failure is an addition that a program asks for.
