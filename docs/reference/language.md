@@ -429,10 +429,16 @@ Invalid arguments exit 2. Source diagnostics have the format
 
 ## Known discrepancies
 
-- The plain-wording contract calls for a parentheses diagnostic when
-  comparisons chain, and the dictionary contract puts `has key` at comparison
-  precedence. The parser gives that diagnostic for `d has key k is true`.
-  For `1 is 1 has key k`, it checks the Boolean as a dictionary and reports
-  `expected dictionary, found boolean` instead.
+- **Open question: is `has key` a comparison for the no-chaining rule?** The
+  plain-wording contract says a comparison cannot be the direct operand of
+  another comparison. The dictionary contract says only that membership groups
+  like an integer comparison. Neither says whether the no-chaining rule covers
+  `has key`, and the compiler treats its two sides differently:
+  - `d has key k is true` reports that comparisons cannot be chained.
+  - `1 < 2 has key 3` and `d has key 1 has key 2` read the first result as the
+    dictionary and report `expected dictionary, found boolean`.
+
+  Every such program is a check error today, so the answer affects only the
+  message. It needs a decision before either contract or the compiler changes.
   [Plain wording](../specs/plain-wording.md#rules),
   [dictionary expression rules](../specs/dictionaries.md#expression-and-name-rules).
