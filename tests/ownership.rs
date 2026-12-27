@@ -1380,3 +1380,13 @@ Fay
         "",
     );
 }
+
+#[test]
+fn unknown_statements_list_release_and_resource_record_among_the_choices() {
+    let message = compile("Student ana")
+        .err()
+        .expect("unknown statement")
+        .to_string();
+    assert!(message.contains("'release'"), "{message}");
+    assert!(message.contains("'resource record'"), "{message}");
+}
