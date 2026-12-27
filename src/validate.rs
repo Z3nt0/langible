@@ -1681,6 +1681,7 @@ impl Validator {
             return Err(Diagnostic::MissingReturn {
                 position: function.name.position,
                 name: function.name.text,
+                can_fail: function.failure.is_some(),
             });
         }
         Ok(ValidatedFunction {

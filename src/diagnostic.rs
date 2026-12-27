@@ -47,6 +47,7 @@ pub enum Diagnostic {
     MissingReturn {
         position: Position,
         name: String,
+        can_fail: bool,
     },
     RetiredComparison {
         position: Position,
@@ -100,7 +101,13 @@ impl fmt::Display for Diagnostic {
                 write!(formatter, "expected {expected}, found {found}")
             }
             Self::UnknownFunction { name, .. } => write!(formatter, "unknown function '{name}'"),
-            Self::UnknownRecord { name, .. } => write!(formatter, "unknown record '{name}'"),
+            Self::UnknownRecord { name, .. } => {
+                write!(formatter, "unknown record '{name}'")?;
+                match built_in_type_like(name) {
+                    Some(meant) => write!(formatter, "; did you mean '{meant}'?"),
+                    None => Ok(()),
+                }
+            }
             Self::ArgumentCount {
                 name,
                 expected,
@@ -110,10 +117,16 @@ impl fmt::Display for Diagnostic {
                 formatter,
                 "function '{name}' expects {expected} arguments, found {found}"
             ),
-            Self::MissingReturn { name, .. } => write!(
-                formatter,
-                "function '{name}' may finish without returning a value; every path must end with 'return'"
-            ),
+            Self::MissingReturn { name, can_fail, .. } => {
+                write!(
+                    formatter,
+                    "function '{name}' may finish without returning a value; every path must end with 'return'"
+                )?;
+                if *can_fail {
+                    formatter.write_str(" or 'fail with'")?;
+                }
+                Ok(())
+            }
             Self::RetiredComparison { negated: false, .. } => {
                 formatter.write_str("'==' is not used for equality; write 'a is b'")
             }
@@ -125,3 +138,12 @@ impl fmt::Display for Diagnostic {
 }
 
 impl Error for Diagnostic {}
+
+fn built_in_type_like(name: &str) -> Option<&'static str> {
+    match name.to_ascii_lowercase().as_str() {
+        "int" | "number" | "num" | "integer" => Some("Integer"),
+        "string" | "str" | "text" => Some("Text"),
+        "bool" | "boolean" => Some("Boolean"),
+        _ => None,
+    }
+}
