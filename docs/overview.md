@@ -6,6 +6,9 @@ review, safely edit, and maintain code. The initial contributor is the language'
 creator. The first application is a [score report](specs/score-report.md) that
 lists the students who meet an editable cutoff.
 
+The [Langible 0.1.0 language reference](reference/language.md) describes the
+syntax and behavior of the current compiler, with examples checked by Cargo tests.
+
 The [selected syntax direction](specs/language-syntax.md) uses compact declarations,
 explicit `set` updates, descriptive collection operations, and `end` blocks.
 The [first compiler milestone](specs/first-compiler.md) established text output.

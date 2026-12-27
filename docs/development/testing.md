@@ -13,6 +13,13 @@ another platform; it does not establish Linux support.
 
 ## Executable acceptance tests
 
+`tests/reference.rs` extracts every `ngbl` fence from the
+[versioned language reference](../reference/language.md) and checks each program
+through the compiler frontend. Use `ngbl fails` for a program that must be
+rejected. For examples with expected output, put a `text` fence immediately after
+the `ngbl` fence, separated by a blank line. The test runs those examples with
+`langible run` and compares stdout exactly, including the final LF.
+
 `tests/cli.rs` exercises the public compiler binary. It covers text binding and
 update behavior, native build/run, Unicode, escapes, BOM and CRLF input, diagnostics,
 invalid UTF-8, invalid programs, source-like text staying literal, existing-output
