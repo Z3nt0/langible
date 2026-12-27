@@ -10,7 +10,7 @@ use crate::ast::{
     Read, Record, RecordId, START_FILE, Stage, Statement, Try, TryBlock, TryHeader, Update, Use,
     ValueType,
 };
-use crate::{Diagnostic, Position};
+use crate::{Diagnostic, Position, ownership};
 
 pub(crate) use crate::ast::Type;
 
@@ -224,10 +224,16 @@ pub(crate) struct Argument {
 
 pub(crate) struct DeclaredName {
     pub text: String,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the resource checks will read it")
+    )]
+    pub kind: Type,
     pub position: Position,
 }
 
 pub(crate) struct ValidatedProgram {
+    #[cfg(test)]
     pub names: Vec<DeclaredName>,
     pub records: Vec<Record>,
     pub arguments: Vec<Argument>,
@@ -663,10 +669,11 @@ impl Validator {
         }
     }
 
-    fn allocate_id(&mut self, name: &Name) -> BindingId {
+    fn allocate_id(&mut self, name: &Name, kind: Type) -> BindingId {
         let id = BindingId(self.names.len());
         self.names.push(DeclaredName {
             text: name.text.clone(),
+            kind,
             position: name.position,
         });
         id
@@ -716,7 +723,7 @@ impl Validator {
         holder: Holder,
     ) -> Result<BindingId, Diagnostic> {
         self.require_available(&name)?;
-        let id = self.allocate_id(&name);
+        let id = self.allocate_id(&name, kind);
         let binding = Binding {
             id,
             mutability,
@@ -1339,7 +1346,7 @@ impl Validator {
         let source = self.boxed_expression(source)?;
         self.require_type(&source, Type::List(ItemType::Integer))?;
         self.require_available(&item)?;
-        let id = self.allocate_id(&item);
+        let id = self.allocate_id(&item, Type::Integer);
         let item_binding = Binding {
             id,
             mutability: BindingKind::Fixed,
@@ -2030,12 +2037,17 @@ pub(crate) fn validate_files(
     let mut statements = Vec::new();
     for module in modules {
         let file = module.file;
+        let checked = functions.len();
         let top_level = validator
             .module(module, &mut functions)
             .map_err(|diagnostic| (file, diagnostic))?;
+        if cfg!(debug_assertions) {
+            ownership::check(&validator.names, &functions[checked..], &top_level);
+        }
         statements.extend(top_level);
     }
     Ok(ValidatedProgram {
+        #[cfg(test)]
         names: validator.names,
         records: validator.records,
         arguments: validator.arguments,

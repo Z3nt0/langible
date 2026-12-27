@@ -11,8 +11,8 @@ fn validated(source: &str) -> ValidatedProgram {
 
 fn rendered(program: &ValidatedProgram, body: &Body) -> String {
     let name = |LocalId(local): &LocalId| {
-        let local = &body.locals[local.to_owned()];
-        let kind = match local.kind {
+        let declared = &program.names[body.locals[*local].binding.0];
+        let kind = match declared.kind {
             Type::Integer => "Integer",
             Type::Text => "Text",
             Type::Boolean => "Boolean",
@@ -20,7 +20,7 @@ fn rendered(program: &ValidatedProgram, body: &Body) -> String {
             Type::Dictionary(..) => "Dictionary",
             Type::Record(_) => "Record",
         };
-        format!("{}: {kind}", program.names[local.binding.0].text)
+        format!("{}: {kind}", declared.text)
     };
     let mut lines = Vec::new();
     for (index, block) in body.blocks.iter().enumerate() {
@@ -52,13 +52,16 @@ fn rendered(program: &ValidatedProgram, body: &Body) -> String {
 
 fn statements(source: &str) -> String {
     let program = validated(source);
-    rendered(&program, &lower(&[], &program.statements))
+    rendered(&program, &lower(&program.names, &[], &program.statements))
 }
 
 fn function(source: &str) -> String {
     let program = validated(source);
     let function = &program.functions[0];
-    rendered(&program, &lower(&function.parameters, &function.body))
+    rendered(
+        &program,
+        &lower(&program.names, &function.parameters, &function.body),
+    )
 }
 
 #[test]

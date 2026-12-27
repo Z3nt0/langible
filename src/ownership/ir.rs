@@ -1,5 +1,5 @@
 use crate::Position;
-use crate::validate::{BindingId, Type};
+use crate::validate::BindingId;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) struct BlockId(pub usize);
@@ -9,7 +9,6 @@ pub(super) struct LocalId(pub usize);
 
 pub(super) struct Local {
     pub binding: BindingId,
-    pub kind: Type,
 }
 
 pub(super) enum OperationKind {
