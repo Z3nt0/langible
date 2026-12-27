@@ -6,41 +6,9 @@ use std::process::Command;
 
 use tooling::{Fixture, assert_output};
 
-const PEOPLE: &str = r#"record Student
-    name: Text
-    score: Integer
-end record
+const PEOPLE: &str = include_str!("../examples/roster/people.ngbl");
 
-record MissingStudent
-    name: Text
-end record
-
-function find_student(wanted: Text, students: List of Student) returns Student or fails with MissingStudent
-    for each student in students
-        if name of student is wanted
-            return student
-        end if
-    end for
-    fail with MissingStudent(name: wanted)
-end function
-"#;
-
-const REPORT: &str = r#"use Student, find_student from "people.ngbl"
-
-let students = [
-    Student(name: "Ana", score: 72),
-    Student(name: "Ben", score: 91)
-]
-
-for each wanted in ["Ben", "Zed"]
-    try find_student(wanted, students) as student
-        show student
-    otherwise as problem
-        show "No student has this name"
-        show name of problem
-    end try
-end for
-"#;
+const REPORT: &str = include_str!("../examples/roster/report.ngbl");
 
 const REPORT_OUTPUT: &str = "Student(name: \"Ben\", score: 91)\nNo student has this name\nZed\n";
 
@@ -105,6 +73,17 @@ fn the_worked_example_runs_in_both_forms() {
         &[("people.ngbl", PEOPLE), ("report.ngbl", &sentence)],
         REPORT_OUTPUT,
     );
+}
+
+#[test]
+fn the_roster_example_runs_from_the_repository_root() {
+    let output = Command::new(env!("CARGO_BIN_EXE_langible"))
+        .env("LANGIBLE_NO_CACHE", "1")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["run", "examples/roster/report.ngbl"])
+        .output()
+        .expect("start langible");
+    assert_output(output, 0, REPORT_OUTPUT, "");
 }
 
 #[test]

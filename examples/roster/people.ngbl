@@ -1,0 +1,17 @@
+record Student
+    name: Text
+    score: Integer
+end record
+
+record MissingStudent
+    name: Text
+end record
+
+function find_student(wanted: Text, students: List of Student) returns Student or fails with MissingStudent
+    for each student in students
+        if name of student is wanted
+            return student
+        end if
+    end for
+    fail with MissingStudent(name: wanted)
+end function

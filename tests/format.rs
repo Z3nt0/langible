@@ -285,7 +285,7 @@ fn formats_a_file_with_a_type_error() {
 #[test]
 fn canonicalizes_deformed_examples_and_benchmark_sources() {
     let fixture = Fixture::new();
-    for directory in ["examples", "benches/workloads"] {
+    for directory in ["examples", "examples/roster", "benches/workloads"] {
         for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(directory))
             .expect("enumerate checked-in programs")
         {

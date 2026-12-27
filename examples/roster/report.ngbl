@@ -1,0 +1,15 @@
+use Student, find_student from "people.ngbl"
+
+let students = [
+    Student(name: "Ana", score: 72),
+    Student(name: "Ben", score: 91)
+]
+
+for each wanted in ["Ben", "Zed"]
+    try find_student(wanted, students) as student
+        show student
+    otherwise as problem
+        show "No student has this name"
+        show name of problem
+    end try
+end for

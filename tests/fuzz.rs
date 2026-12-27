@@ -250,7 +250,7 @@ fn mutate(source: &str, round: usize, rng: &mut SplitMix64) -> String {
 
 fn corpus() -> Vec<String> {
     let mut sources = Vec::new();
-    for directory in ["examples", "benches/workloads"] {
+    for directory in ["examples", "examples/roster", "benches/workloads"] {
         let mut paths: Vec<_> = fs::read_dir(directory)
             .expect("source directory")
             .map(|entry| entry.expect("directory entry").path())

@@ -40,7 +40,7 @@ fn assert_same_program(source: &str, name: &str) {
 #[test]
 fn formatting_preserves_generated_rust_and_diagnostics_at_fixed_positions() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for directory in ["examples", "benches/workloads"] {
+    for directory in ["examples", "examples/roster", "benches/workloads"] {
         let paths = fs::read_dir(root.join(directory)).expect("read checked-in programs");
         for entry in paths {
             let path = entry.expect("read directory entry").path();
