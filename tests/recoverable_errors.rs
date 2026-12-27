@@ -390,8 +390,8 @@ function names(ok: Boolean) returns List of Text or fails with Problem
     fail with problem
 end function
 function table(ok: Boolean) returns Dictionary of Text to Integer or fails with Problem
-    let names = try names(ok) otherwise fail
-    return dictionary first item in names to 1 end
+    let found = try names(ok) otherwise fail
+    return dictionary first item in found to 1 end
 end function
 function same(ok: Boolean) returns Problem or fails with Problem
     let entries = try table(ok) otherwise fail
@@ -816,12 +816,13 @@ fn unknown_statements_list_try_and_fail_among_the_choices() {
 
 #[test]
 fn bounds_try_nesting_without_exhausting_the_stack() {
+    let refused = "function refused() returns Integer or fails with TooLow\nfail with TooLow(score: 1)\nend function\n";
     let nested = |prefix: &str, opening: &str, middle: &str, closing: &str, levels: usize| {
         let opening: String = (0..levels)
             .map(|level| opening.replace('#', &level.to_string()))
             .collect();
         format!(
-            "{CHECKED}{prefix}{opening}{middle}{}",
+            "{CHECKED}{refused}{prefix}{opening}{middle}{}",
             closing.repeat(levels)
         )
     };
@@ -835,13 +836,13 @@ fn bounds_try_nesting_without_exhausting_the_stack() {
         ),
         (
             "",
-            "try checked(-1) as n\notherwise\n",
+            "try refused() as n\notherwise\n",
             "show 1\n",
             "end try\n",
             "1\n",
         ),
         ("show ", "try checked(", "1", ") otherwise 0", "1\n"),
-        ("show ", "try checked(-1) otherwise ", "1", "", "1\n"),
+        ("show ", "try refused() otherwise ", "1", "", "1\n"),
     ] {
         let error = compile(&nested(prefix, opening, middle, closing, 140))
             .err()
