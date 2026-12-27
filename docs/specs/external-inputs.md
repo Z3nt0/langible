@@ -408,6 +408,8 @@ Existing `.ngbl` programs keep their meaning. Before D9 and D10,
 `langible run hello.ngbl extra` was a usage error with exit code two. It now
 compiles, then reports that the program needs no arguments, with exit code one.
 The old usage-error case in `tests/cli.rs` moved to a test of this count message.
+The error for a line that starts with no known statement lists `read` with the
+other statements.
 `tests/external_inputs.rs` covers the other acceptance cases.
 
 ### Later migration
