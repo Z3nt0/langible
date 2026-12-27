@@ -168,6 +168,16 @@ runtime error at their source position. Failures add no runtime helper of their 
 The display code of a record is kept only when the program shows it or its failure can
 stop the program.
 
+A runtime error, `_NgblError`, keeps its line, column, and message as separate fields
+and formats the report only when `main` prints it. Every checked operation returns a
+`Result` that carries this type, so its size and the code that builds it sit on the
+hot path: formatting the report where the error is made slowed arithmetic by about a
+third, and a larger error slowed recursive calls. A line of zero marks a message that
+is already a complete report, which the argument count check and `in_file` produce on
+their error paths. The argument count check runs once, before the first statement, and
+is marked `#[cold]` and `#[inline(never)]` so its code does not shift the layout of the
+program's loops.
+
 Blocks and expressions share one 128-level nesting budget in the parser. Recursive
 descent at that limit measured up to about 800 KiB of stack in debug builds and
 240 KiB in release, while the Windows main thread provides 1 MiB. The CLI runs on a

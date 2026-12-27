@@ -17,17 +17,25 @@ use std::hash::Hash;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-struct _NgblError(String);
+struct _NgblError {
+    line: usize,
+    column: usize,
+    message: String,
+}
 
 fn _ngbl_error(line: usize, column: usize, message: impl Into<String>) -> _NgblError {
-    _NgblError(format!("runtime error at {line}:{column}: {}", message.into()))
+    _NgblError { line, column, message: message.into() }
 }
 
 impl _NgblError {
     fn in_file(self, file: &str) -> Self {
-        match self.0.strip_prefix("runtime error at ") {
-            Some(error) => Self(format!("runtime error in {file} at {error}")),
-            None => self,
+        match self.line {
+            0 => self,
+            line => _NgblError {
+                line: 0,
+                column: 0,
+                message: format!("runtime error in {file} at {line}:{}: {}", self.column, self.message),
+            },
         }
     }
 }
@@ -208,6 +216,8 @@ struct _NgblArgument {
     column: usize,
 }
 
+#[cold]
+#[inline(never)]
 fn _ngbl_arguments(reads: &[_NgblArgument], expected: i64) -> Result<&'static [OsString], _NgblError> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let given = args.len() as i64;
@@ -225,7 +235,7 @@ fn _ngbl_arguments(reads: &[_NgblArgument], expected: i64) -> Result<&'static [O
         return Err(_ngbl_error(read.line, read.column,
             format!("argument {} for '{}' is missing; {message}", read.number, read.name)));
     }
-    Err(_NgblError(format!("runtime error: {message}")))
+    Err(_NgblError { line: 0, column: 0, message: format!("runtime error: {message}") })
 }
 "#;
 
@@ -328,7 +338,11 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            if writeln!(io::stderr().lock(), "{}", error.0).is_err() {
+            let written = match error.line {
+                0 => writeln!(io::stderr().lock(), "{}", error.message),
+                line => writeln!(io::stderr().lock(), "runtime error at {line}:{}: {}", error.column, error.message),
+            };
+            if written.is_err() {
                 return ExitCode::FAILURE;
             }
             ExitCode::FAILURE
