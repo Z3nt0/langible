@@ -344,13 +344,29 @@ fn provides_help_version_and_usage_errors() {
         vec![],
         vec!["unknown"],
         vec!["check"],
-        vec!["run", "one.ngbl", "extra"],
+        vec!["run"],
+        vec!["check", "one.ngbl", "extra"],
+        vec!["build", "one.ngbl", "extra"],
     ] {
         let output = compiler().args(args).output().expect("compiler can run");
         assert_eq!(output.status.code(), Some(2));
         assert!(stderr(&output).contains("usage:"));
         assert!(output.stdout.is_empty());
     }
+}
+
+#[test]
+fn run_passes_extra_arguments_to_the_program_for_count_checking() {
+    let output = compiler()
+        .args(["run", "examples/hello.ngbl", "extra"])
+        .output()
+        .expect("compiler can run");
+    assert_eq!(
+        stderr(&output),
+        "runtime error: this program needs no arguments, but was given 1\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
 }
 
 #[test]
