@@ -48,6 +48,7 @@ benchmark with `cargo bench --no-run --locked` but does not run measurements.
 | `cargo run --locked --offline -- run examples/tree-traversal.ngbl` | Total folder sizes and count folder levels with recursion |
 | `cargo run --locked --offline -- run examples/student-roster.ngbl` | Read, change, and return named records held in a list |
 | `cargo run --locked --offline -- run examples/score-report.ngbl` | List the students who meet an editable score cutoff and count them |
+| `cargo run --locked --offline -- run examples/score-report-from-file.ngbl examples/scores.txt 80` | Read the sample roster and show the three students who meet the cutoff |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |
 | `cargo bench --locked --offline --bench runtime` | Compare Langible with handwritten Rust for the [performance baseline](performance.md) |
@@ -65,6 +66,27 @@ the [numbers/list extension](../specs/numbers-and-collections.md) for expression
 syntax and runtime errors, and the
 [functions and control-flow contract](../specs/functions-and-control-flow.md) for
 functions, blocks, and Boolean operators.
+
+## Program arguments and files
+
+`langible run source.ngbl [arguments...]` passes everything after the source path
+to the program, including `--` and values starting with `-`. Quote a path that
+contains spaces. The required count equals the highest argument position read,
+or zero if there are no argument reads. A wrong count exits 1 before any output.
+`check` and `build` take no program arguments and do not read the roster.
+
+To reuse one executable from the repository root in PowerShell, run:
+
+```powershell
+cargo run --locked --offline -- build examples/score-report-from-file.ngbl -o target/report.exe
+.\target\report.exe examples/scores.txt 80
+.\target\report.exe examples/scores.txt 85
+```
+
+Both `run` and the built executable resolve paths from the current directory.
+The [roster](../../examples/scores.txt) stays separate from the executable.
+Use UTF-8 with one `name, score` per line, without headers or quoted cells.
+See [external inputs](../specs/external-inputs.md) for the format and diagnostics.
 
 ## Repository checks
 

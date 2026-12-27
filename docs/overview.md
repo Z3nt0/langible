@@ -57,5 +57,6 @@ network integrations. Rust and the platform linker are build-time requirements.
   installs from source with Cargo. The source is licensed under MIT.
 
 The compiler can check, build, and run `.ngbl` programs using text, integers,
-Booleans, integer and text lists, dictionaries, and named records. The broader
-language specification remains incomplete.
+Booleans, integer and text lists, dictionaries, and named records. Programs can read
+[arguments and UTF-8 roster files](specs/external-inputs.md). The broader language
+specification remains incomplete.

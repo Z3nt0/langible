@@ -51,8 +51,8 @@ examples. Open items are candidates to consider as the language develops.
   and run a source file.
 - [x] Build the first application, a [score report](../specs/score-report.md) with
   a sample roster, expected output, and an editable cutoff.
-- [ ] Decide which external inputs the application needs, such as command-line
-  arguments or text files, and define how failures are reported.
+- [x] Read [command-line arguments and UTF-8 files](../specs/external-inputs.md)
+  and report invalid inputs in the score report.
 - [x] Verify installation and native execution from a fresh checkout, and document
   how to obtain and run the [developer preview](developer-preview.md).
 - [x] Compare runtime and compilation time with equivalent Rust in the

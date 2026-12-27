@@ -54,8 +54,8 @@ baseline and remaining proposals.
 Dictionary keys are `Text` or `Integer`. Dictionary values can have any scalar,
 list, or record type in the table. Nested dictionaries, nested lists, Boolean lists,
 and null values are unsupported. There are no implicit conversions or truthy
-values. Function parameters and results require explicit types. Bindings infer
-their types from their initializers.
+values. Function parameters, results, and `read` declarations require explicit
+types. `let` and `var` infer their types from their initializers.
 
 [Functions and control flow](../specs/functions-and-control-flow.md#type-spelling-and-annotations),
 [dictionaries](../specs/dictionaries.md#type-spelling),
@@ -68,6 +68,7 @@ their types from their initializers.
 | --- | --- | --- |
 | `let name = expression` | `Let name be expression.` | Declare a fixed binding |
 | `var name = expression` | `Let name start at expression.` | Declare a changeable binding |
+| `read name from source as Type` | `Read name from source as Type.` | Declare a fixed binding from an external input at top level |
 | `set name to expression` | `Set name to expression.` | Replace the value of an existing changeable binding |
 | `set field of name to expression` | `Set field of name to expression.` | Replace one field of a record in an existing changeable binding |
 
@@ -87,6 +88,40 @@ binding does not change a separate binding initialized from that value.
 
 [Selected declarations and updates](../specs/language-syntax.md#selected-declarations-and-updates)
 and [scopes and values](../specs/functions-and-control-flow.md#scopes-and-values).
+
+## Reading arguments and files
+
+`read` is allowed only outside blocks and functions. To change a value after
+reading it, initialize a `var` with a copy.
+
+```ngbl
+Read roster_file from argument 1 as Text.
+Read passing_score from argument 2 as Integer.
+read scores from file roster_file as Dictionary of Text to Integer
+for each name, score in scores
+    if score >= passing_score
+        show name
+    end if
+end for
+```
+
+`argument N` takes a positive integer literal. Position 1 is the first argument
+after the program name. The highest position determines the exact number of
+arguments required, or zero when there are no argument reads. `Text` preserves
+spaces and accepts empty text. `Integer` allows an optional minus sign followed
+by ASCII digits in the signed 64-bit range. Surrounding spaces and tabs are
+ignored. A plus sign, fractions, and thousands separators are errors.
+
+`file path` takes any `Text` expression. Relative paths start in the program's
+working directory. The result is a `Dictionary of Text to Integer` in file order.
+Use a UTF-8 file with an optional initial BOM, LF or CRLF endings, and one
+entry such as `Ana, 72` per line. Blank lines are skipped. Spaces and tabs
+around each field are ignored. Names must be nonempty and unique, with case
+preserved. The number follows the same rules as an integer argument. Include
+exactly one comma per entry and omit headers and double quotes.
+
+See [external inputs](../specs/external-inputs.md) and the
+[score report from a file](../../examples/score-report-from-file.ngbl).
 
 ## Expressions and precedence
 
@@ -494,13 +529,21 @@ already have been written. In the table, braces mark substituted values.
 Dictionary error messages format keys as in dictionary output, including
 quotes and escapes for text keys.
 
+The argument count is checked before any output. A missing argument points to
+the first read of the lowest missing position used by the program. An extra
+argument has no source position, for example
+`runtime error: this program needs 1 argument, but was given 2`. Other
+[input failures](../specs/external-inputs.md#failure-messages) occur at the
+`read` statement. Invalid entries identify the file and physical line number,
+including skipped lines in the count.
+
 ## CLI commands
 
 | Command | Behavior |
 | --- | --- |
 | `langible check source.ngbl` | Check the program without invoking `rustc` or executing it. Success is silent. |
 | `langible build source.ngbl [-o output]` | Compile a native executable without running it. The default output replaces `.ngbl` with the platform's executable extension, or removes it if the platform has none. Existing paths are protected from overwrite. |
-| `langible run source.ngbl` | Compile in temporary storage, execute, and propagate the program's exit status. |
+| `langible run source.ngbl [arguments...]` | Compile in temporary storage, forward every argument after the source path (including `--`), and propagate the program's exit status. |
 | `langible --help` | Print command usage. |
 | `langible --version` | Print `langible 0.1.0`. |
 
@@ -509,7 +552,9 @@ publishes using a hard link on the output filesystem. The generated executable
 can run without the source file, compiler, or installed Rust toolchain.
 
 Successful commands exit 0. Source, I/O, toolchain, and cleanup errors exit 1.
-Invalid arguments exit 2. Source diagnostics have the format
+Invalid compiler usage exits 2. Program argument errors exit 1.
+`check` and `build` accept no program arguments and open no program input files.
+Source diagnostics have the format
 `<path>:<line>:<column>: error: <message>`.
 [CLI contract](../specs/first-compiler.md#commands).
 

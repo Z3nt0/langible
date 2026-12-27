@@ -16,6 +16,10 @@ resource lifetime, and the cost of operations.
   and mutable bindings, scoped conditionals and loops, typed value functions, and
   recursion. See the [language syntax](specs/language-syntax.md) and
   [functions and control-flow contract](specs/functions-and-control-flow.md).
+- [External inputs](specs/external-inputs.md) let the
+  [file-based score report](../examples/score-report-from-file.ngbl) read a
+  roster path and cutoff from the command line. The same executable can report
+  on different classes. Invalid entries identify the file and line to fix.
 - Eager integer lists support two pipeline forms, length, checked one-based
   reads, and [adding and removing items](specs/list-updates.md) at either end.
   [Lists of text](specs/text-lists.md) support the same operations except

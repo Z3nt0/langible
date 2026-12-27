@@ -26,6 +26,23 @@ invalid UTF-8, invalid programs, source-like text staying literal, existing-outp
 protection, filenames with spaces and Unicode, default outputs, and backend failures.
 The native-binary test removes its own source fixture and runs with an empty PATH.
 
+`tests/external_inputs.rs` covers [external inputs](../specs/external-inputs.md)
+through the CLI and standalone executables. It checks exact argument counts
+before output, native argument forwarding, conversion at the point of each read,
+relative paths, UTF-8 and line endings, row validation order, duplicate line
+numbers, fixed bindings, contextual names, and the three score report cutoffs.
+The first 17 tests failed because the parser rejected `read` or the CLI rejected
+program arguments. The replaced CLI case first printed usage. A further test
+reproduced a path call named `dictionary` being mistaken for a dictionary literal.
+
+Run the [file-based report](../../examples/score-report-from-file.ngbl) with
+`examples/scores.txt 80` and compare it with the [sample output](../specs/score-report.md#sample-output).
+Replace `80` with `eighty` and verify exit 1, empty stdout, and this stderr line:
+
+```text
+runtime error at 2:1: argument 2 for 'passing_score' must be a whole number, but it is "eighty"
+```
+
 `tests/numbers_collections.rs` covers integer bounds, checked arithmetic, precedence,
 type-preserving updates, comparison results, eager integer-list stages, duplicate
 and snapshot preservation, contextual words, nested sources, item scopes, malformed

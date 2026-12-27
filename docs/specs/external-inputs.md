@@ -1,6 +1,6 @@
 # External inputs
 
-Status: approved language contract, 2026-12-27. The creator approved the
+Status: implemented language contract, 2026-12-27. The creator approved the
 recommended option for every decision, D1 to D13, listed first below.
 `read` joins `let` and `var` as a declaration. The cutoff argument is required,
 names containing commas are rejected, `run` forwards words after the source
@@ -404,12 +404,11 @@ Each case fails in `check`, at the position shown, with the usual
 
 ## Migration
 
-Existing `.ngbl` programs keep their meaning. One command changes: today,
-`langible run hello.ngbl extra` is a usage error with exit code two. Under D9 and
-D10 it compiles, then reports that the program needs no arguments, with exit code
-one. The `run` case in the usage-error test in `tests/cli.rs` asserts the old
-behavior. It is superseded by this contract, and moves to a new test of the count
-message. This is a specification change, not a relaxation to hide a failure.
+Existing `.ngbl` programs keep their meaning. Before D9 and D10,
+`langible run hello.ngbl extra` was a usage error with exit code two. It now
+compiles, then reports that the program needs no arguments, with exit code one.
+The old usage-error case in `tests/cli.rs` moved to a test of this count message.
+`tests/external_inputs.rs` covers the other acceptance cases.
 
 ### Later migration
 
@@ -433,24 +432,18 @@ This contract does not choose the syntax for either.
 - **Parser and syntax tree:** A new statement at the start-of-statement position,
   in both spellings. The expression grammar does not change, so expression nesting
   and stack use are unaffected.
-- **Checker:** Declares the binding, requires a `Text` path, checks the type
-  allowed for each source, and finds the highest argument position.
-- **Generated code:** Needs helpers for the argument count, integer conversion, and
-  file lines. `_NgblError` always carries a position today, so the count message
-  needs a path of its own. Rust's `env::args` panics on invalid Unicode, so the
-  helpers need `args_os`. Rust's integer parsing accepts a leading `+`, so `+72`
-  must be rejected separately.
+- **Checker:** Declares a fixed binding, requires a `Text` path, checks each
+  source's allowed types and records argument reads in source order.
+- **Generated code:** The compiler emits the highest argument position and the
+  list of reads. The executable checks the count using `args_os`, then converts
+  values at each read. A shared integer parser checks the sign and ASCII digits
+  before conversion. The extra argument error omits the source position.
 - **CLI and driver:** `run` accepts and forwards native operating-system
   arguments, and its usage line changes. The driver already leaves the current
   folder unchanged for the program. `build` needs no driver change.
-- **Text values:** Generated text is `&'static str`, and list and dictionary
-  helpers copy it freely. Text read at run time can keep that type if it is
-  kept in memory until the program ends, for example with `String::leak`. Under D3
-  each read runs at most once, so the memory held is limited by the size of
-  the inputs. This does not change what a program can observe, so it is not a
-  language decision. Changing text to an owned type would touch every helper that
-  copies items, with no visible benefit here. Reconsider this if D3 option 2 or
-  3 is chosen, because a read in a loop would hold more memory each round.
+- **Text values:** The executable retains the native argument vector and each
+  file buffer until exit. Text values borrow them as `&'static str`. Under D3
+  each read runs at most once. Revisit this cost before allowing reads in loops.
 - **Boundaries:** The frontend library still has no process or filesystem
   dependency. Only the generated program opens input files. It runs with the
   permissions of the person who starts it, and there is no sandbox.
@@ -458,10 +451,9 @@ This contract does not choose the syntax for either.
   index can find repeated names. Keep their original file line numbers separately
   because blank lines count toward file positions.
 
-The [compiler architecture](../architecture/compiler.md),
+See the [compiler architecture](../architecture/compiler.md),
 [commands](../development/commands.md), and
-[verification guidance](../development/testing.md) need updates when this is
-implemented.
+[verification guidance](../development/testing.md).
 
 ## Out of scope
 

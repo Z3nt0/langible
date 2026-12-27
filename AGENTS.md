@@ -12,12 +12,14 @@
   [dictionary contract](docs/specs/dictionaries.md),
   [plain wording contract](docs/specs/plain-wording.md),
   [record contract](docs/specs/records.md),
+  [external inputs contract](docs/specs/external-inputs.md),
   and [compiler architecture](docs/architecture/compiler.md) before changing compiler
   stages or the native build driver.
 - Preserve selected syntax conventions and the Rust-generation backend. Agree on
   new language contracts before expanding the compiler; mark unresolved features
   as draft. The compiler supports text, checked 64-bit integers, comparisons, Booleans,
   eager integer and text lists, ordered dictionaries, flat named records, typed value functions,
+  top-level reads of arguments and UTF-8 roster files,
   and `if`/`else if`/`else`, `while`, `repeat`, and `for each` blocks;
   broader language features remain unimplemented.
 - Use UTF-8 text and LF line endings for `.ngbl` files. Do not assume an existing

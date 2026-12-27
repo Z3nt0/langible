@@ -36,7 +36,7 @@ only validated generated source. `check` uses the frontend without invoking a
 backend. No source program is executed during `check` or `build`.
 
 Validated expressions carry text, integer, Boolean, list, dictionary, or record types. Generated
-scalars use immutable Rust string literals, `i64`, or `bool`. Integer lists use
+scalars use `&'static str`, `i64`, or `bool`. Integer lists use
 `Vec<i64>`. Referenced lists are copied when an owned value is needed. Display,
 length, and indexed reads borrow existing lists. A [list position](../specs/list-access.md)
 is converted from a one-based integer to a checked slice index. Updating a `var`
@@ -147,6 +147,28 @@ measures dictionary updates, eager stages, and call checks.
 
 ## Files and processes
 
+The parser accepts [`read`](../specs/external-inputs.md) only at top level.
+The validator declares a fixed binding, checks file paths as text expressions,
+and records argument positions, names, and source locations in statement order.
+The generator emits the maximum required position and the list of reads.
+The executable counts native arguments before running statements, then checks
+Unicode and converts integers at each read. Excess arguments have no source
+position. `run` forwards native strings after the source path via
+[`Command::args`](https://doc.rust-lang.org/std/process/struct.Command.html#method.args)
+and inherits the working directory.
+
+Only the executable opens input files, with the caller's permissions. It reads
+each file as UTF-8, strips one leading BOM, and iterates
+[`str::lines`](https://doc.rust-lang.org/std/primitive.str.html#method.lines).
+The dictionary index detects repeated names. A parallel vector of physical line
+numbers supplies the first occurrence in a diagnostic and is dropped after the
+read. Argument and file integers share one strict decimal conversion.
+
+The native argument vector and each file buffer live until exit. Borrowing
+their text as static slices preserves the existing list, dictionary, and function
+representations. Each read runs at most once. Allowing reads in loops would
+require revisiting this memory cost.
+
 Source and output paths use native operating-system path types. Processes receive
 individual arguments through `std::process::Command`, without shell evaluation.
 Generated Rust stays in an exclusively created staging directory. Build staging
@@ -156,7 +178,7 @@ explicit, including failure paths, and cleanup errors are reported.
 
 The CLI maps frontend errors back to the original `.ngbl` path and character
 position. Backend failures are reported as toolchain failures without displaying
-generated source or internal stack traces. Generated-program arithmetic/count errors
+generated source or internal stack traces. Generated-program arithmetic and loop count errors
 report their source line and column and exit one. Output failures return nonzero status.
 
 No application framework, persistence, authentication, network integration, or

@@ -126,6 +126,10 @@ first or last item. Lists can also [hold text](docs/specs/text-lists.md), such a
 place names in a graph. [Named records](docs/specs/records.md) hold fields of
 different types, and lists and dictionaries can hold records.
 
+Top-level [`read` declarations](docs/specs/external-inputs.md) accept text or
+integer arguments and load UTF-8 files into ordered dictionaries of names and
+integer values.
+
 `true`/`false` with short-circuit `and`, `or`, and `not`; equality written as
 [`is` and `is not`](docs/specs/plain-wording.md) for integers, text, and Booleans;
 `if`/`else if`/`else`, `while`, `repeat N times`, and
@@ -161,6 +165,14 @@ Hello, Langible!
 
 For a complete example, run the [score report](docs/specs/score-report.md) and
 edit its cutoff to see how the results change.
+
+The [file-based report](examples/score-report-from-file.ngbl) takes a
+[roster](examples/scores.txt) and a required cutoff. Try changing `80` to `85`
+on the command line to see only Ben qualify.
+
+```sh
+cargo run --locked --offline -- run examples/score-report-from-file.ngbl examples/scores.txt 80
+```
 
 On Windows, build and execute a standalone binary:
 
