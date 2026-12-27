@@ -94,6 +94,32 @@ fn canonical_file_is_not_replaced() {
     assert_eq!(source(&alias), "show 2\n");
 }
 
+#[cfg(windows)]
+#[test]
+fn read_only_file_is_reported_and_leaves_no_temporary_file() {
+    let fixture = Fixture::new();
+    let path = fixture.write("source.ngbl", "show   1\n");
+    let writable = fs::metadata(&path).expect("get file mode").permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&path, read_only).expect("make fixture read-only");
+    let output = fixture.invoke(&["format", "source.ngbl"]);
+    let still_read_only = fs::metadata(&path)
+        .expect("get file mode")
+        .permissions()
+        .readonly();
+    fs::set_permissions(&path, writable).expect("make fixture writable");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).starts_with("could not rewrite 'source.ngbl':")
+    );
+    assert!(still_read_only);
+    assert_eq!(source(&path), "show   1\n");
+    let entries = fs::read_dir(fixture.path("")).expect("list fixture directory");
+    assert_eq!(entries.count(), 1);
+}
+
 #[test]
 fn reports_the_existing_parse_error_without_writing() {
     let fixture = Fixture::new();

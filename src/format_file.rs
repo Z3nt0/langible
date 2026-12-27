@@ -31,18 +31,6 @@ fn temporary_file(target: &Path) -> io::Result<(PathBuf, File)> {
     ))
 }
 
-fn remove_temporary(path: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        let mut permissions = fs::metadata(path)?.permissions();
-        if permissions.readonly() {
-            permissions.set_readonly(false);
-            fs::set_permissions(path, permissions)?;
-        }
-    }
-    fs::remove_file(path)
-}
-
 pub fn replace(path: &Path, original: &str, formatted: &str) -> io::Result<()> {
     let target = fs::canonicalize(path)?;
     let permissions = fs::metadata(&target)?.permissions();
@@ -62,7 +50,7 @@ pub fn replace(path: &Path, original: &str, formatted: &str) -> io::Result<()> {
     let Err(error) = result else {
         return Ok(());
     };
-    if let Err(cleanup) = remove_temporary(&temporary) {
+    if let Err(cleanup) = fs::remove_file(&temporary) {
         return Err(io::Error::new(
             error.kind(),
             format!(
