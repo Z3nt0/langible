@@ -1,12 +1,11 @@
 # Named records
 
-Status: draft, awaiting approval, 2026-12-27. Nothing here is implemented. Each
-decision, D1 to D9, lists the recommended option first. The rules and acceptance
-cases assume every recommended option.
+Status: approved language contract, 2026-12-27. The creator approved the
+recommended option of each decision, D1 to D9. Nothing here is implemented yet.
 
 This contract extends the [functions and control-flow contract](functions-and-control-flow.md),
 the [dictionary contract](dictionaries.md), and the [text lists contract](text-lists.md).
-It is the first of three drafts for [roadmap milestone 4](../roadmap.md#4-model-larger-programs-and-typed-errors).
+It is the first of three contracts for [roadmap milestone 4](../roadmap.md#4-model-larger-programs-and-typed-errors).
 [Recoverable errors](recoverable-errors.md) use records to describe a failure,
 and [modules](modules.md) share them between files. The
 [worked example](modules.md#worked-example) uses all three.
@@ -153,7 +152,8 @@ Show score of ana.
 
 ## Decisions
 
-Each decision lists the recommended option first, in bold.
+Each decision lists the approved option first, in bold. The other options are
+kept as the alternatives considered.
 
 ### D1. Declaring a record
 
