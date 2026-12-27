@@ -101,6 +101,67 @@ show scores"#,
 }
 
 #[test]
+fn removing_a_text_key_keeps_later_keys_accessible_and_readding_appends() {
+    run(
+        r#"var scores = dictionary "z" to 1, "a" to 2, "m" to 3, "b" to 4 end
+set scores to scores removing "a"
+show scores has key "a"
+show lookup "a" in scores otherwise -1
+show scores has key "b"
+show lookup "b" in scores otherwise quotient(1, 0)
+set scores to scores changing "m" to 30
+set scores to scores adding "a" as 20
+show scores
+for each name, score in scores
+    show name
+    show lookup name in scores otherwise -1
+end"#,
+        "false\n-1\ntrue\n4\n{\"z\" to 1, \"m\" to 30, \"b\" to 4, \"a\" to 20}\nz\n1\nm\n30\nb\n4\na\n20\n",
+        "",
+    );
+}
+
+#[test]
+fn integer_keys_and_list_values_keep_their_snapshots_across_removals() {
+    run(
+        r#"function revised(groups: Dictionary of Integer to List of Text) returns Dictionary of Integer to List of Text
+    var copy = groups
+    set copy to copy removing -1
+    set copy to copy changing 0 to ((lookup 7 in copy otherwise ["missing"]) adding "new")
+    return copy adding -1 as ["last"]
+end
+let original = dictionary -1 to ["first"], 0 to ["middle"], 7 to ["end"] end
+var groups = revised(original)
+for each key, names in groups
+    show key
+    show names
+    if key is 0
+        set groups to groups removing 7
+        set groups to groups changing -1 to ["changed"]
+    end
+end
+show groups has key 7
+show lookup -1 in groups otherwise ["missing"]
+show original"#,
+        "0\n[\"end\", \"new\"]\n7\n[\"end\"]\n-1\n[\"last\"]\nfalse\n[\"changed\"]\n{-1 to [\"first\"], 0 to [\"middle\"], 7 to [\"end\"]}\n",
+        "",
+    );
+}
+
+#[test]
+fn a_later_missing_key_fails_before_the_next_pipeline_stage_starts() {
+    run(
+        r#"let scores = dictionary 1 to 5 end
+show from n in [1, 2]
+    keep where (lookup n in scores otherwise quotient(1, 0)) > 0
+    transform each n + 9223372036854775807
+end"#,
+        "",
+        "runtime error at 3:46: division by zero\n",
+    );
+}
+
+#[test]
 fn passes_list_valued_dictionaries_through_functions() {
     run(
         r#"function updated(d: Dictionary of Integer to List of Integer) returns Dictionary of Integer to List of Integer
