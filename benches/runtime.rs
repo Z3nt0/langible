@@ -32,13 +32,18 @@ impl Samples {
     }
 
     fn summary(&self) -> String {
-        let milliseconds =
-            |time: Option<&Duration>| time.copied().unwrap_or_default().as_secs_f64() * 1000.0;
+        self.summary_in(1000.0)
+    }
+
+    fn summary_in(&self, units_per_second: f64) -> String {
+        let units = |time: Option<&Duration>| {
+            time.copied().unwrap_or_default().as_secs_f64() * units_per_second
+        };
         format!(
             "{:.1} ({:.1}-{:.1})",
-            self.median().as_secs_f64() * 1000.0,
-            milliseconds(self.0.iter().min()),
-            milliseconds(self.0.iter().max())
+            self.median().as_secs_f64() * units_per_second,
+            units(self.0.iter().min()),
+            units(self.0.iter().max())
         )
     }
 }
@@ -153,11 +158,88 @@ fn measure_all(directory: &Path) -> BenchResult<()> {
     Ok(())
 }
 
+fn compile_object(source: &Path, directory: &Path) -> BenchResult<Duration> {
+    let start = Instant::now();
+    let output = Command::new("rustc")
+        .args([
+            "--edition=2024",
+            "--crate-name=langible_program",
+            "-C",
+            "opt-level=2",
+        ])
+        .args(["--emit=obj", "--out-dir"])
+        .arg(directory)
+        .arg(source)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!("object compilation failed for '{}'", source.display()).into());
+    }
+    Ok(start.elapsed())
+}
+
+fn measure_compilation(source: &Path, directory: &Path) -> BenchResult<()> {
+    let input = fs::read_to_string(source)?;
+    let generated = directory.join("program.rs");
+    let executable = directory.join(format!("program{}", std::env::consts::EXE_SUFFIX));
+    let mut frontend = Samples(Vec::new());
+    let mut objects = Samples(Vec::new());
+    let mut native = Samples(Vec::new());
+    for run in 0..COMPILE_RUNS {
+        let start = Instant::now();
+        let program = compile(&input)?;
+        frontend.0.push(start.elapsed());
+        fs::write(&generated, program.rust_source())?;
+        if run % 2 == 0 {
+            objects.0.push(compile_object(&generated, directory)?);
+        }
+        let start = Instant::now();
+        driver::build(&program, &executable)?;
+        native.0.push(start.elapsed());
+        fs::remove_file(&executable)?;
+        if run % 2 == 1 {
+            objects.0.push(compile_object(&generated, directory)?);
+        }
+    }
+    let link = native.median().as_secs_f64() - objects.median().as_secs_f64();
+    println!(
+        "| {} | {} | {} | {:.1} | {} |",
+        source.strip_prefix(env!("CARGO_MANIFEST_DIR"))?.display(),
+        frontend.summary_in(1_000_000.0),
+        objects.summary(),
+        link * 1000.0,
+        native.summary()
+    );
+    Ok(())
+}
+
+fn compile_all(directory: &Path) -> BenchResult<()> {
+    println!("Median (min-max) of {COMPILE_RUNS} builds\n");
+    println!("| Source | Front end (µs) | Object (ms) | Estimated link (ms) | Native build (ms) |");
+    println!("| --- | --- | --- | --- | --- |");
+    for folder in ["benches/workloads", "examples"] {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut sources = fs::read_dir(root.join(folder))?
+            .map(|entry| entry.map(|file| file.path()))
+            .collect::<Result<Vec<_>, _>>()?;
+        sources.sort();
+        for path in sources {
+            if path.extension().is_some_and(|ext| ext == "ngbl") {
+                measure_compilation(&path, directory)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn main() -> BenchResult<()> {
     let directory: PathBuf =
         std::env::temp_dir().join(format!("langible-bench-{}", std::process::id()));
     fs::create_dir(&directory)?;
-    let result = measure_all(&directory);
+    let result = if std::env::args_os().any(|arg| arg == "--compile") {
+        compile_all(&directory)
+    } else {
+        measure_all(&directory)
+    };
     let cleanup = fs::remove_dir_all(&directory);
     result?;
     Ok(cleanup?)

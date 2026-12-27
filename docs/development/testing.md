@@ -242,6 +242,14 @@ prints the same output as its Rust version before timing it. It is not part of
 to code generation. `cargo fmt` does not reach the Rust workloads, so format them
 with `rustfmt --edition 2024 benches/workloads/*.rs`.
 
+Run the [compile benchmark](commands.md#langible-commands) before and after
+native build changes. Expect one row per workload and example, with medians
+and ranges over five builds. Compare the native build column first. The front
+end includes generation of Rust from in-memory source. The object column times
+a separate `rustc --emit=obj` invocation. The link estimate subtracts the object
+median from the native build median, so it includes staging and can be negative
+under load. Neither mode sets a timing threshold.
+
 ## Structural checks
 
 - Verify all relative Markdown links resolve to tracked documents.

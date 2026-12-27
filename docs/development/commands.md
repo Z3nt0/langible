@@ -56,6 +56,7 @@ benchmark with `cargo bench --no-run --locked` but does not run measurements.
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |
 | `cargo bench --locked --offline --bench runtime` | Compare Langible with handwritten Rust for the [performance baseline](performance.md) |
+| `cargo bench --locked --offline --bench runtime -- --compile` | Measure front end, object generation, estimated linking, and native builds for all workloads and examples |
 | `cargo install --locked --path .` | Install the `langible` command for the [developer preview](developer-preview.md) |
 | `cargo uninstall langible` | Remove the installed command |
 
