@@ -500,6 +500,9 @@ and functions with these names keep working:
 
 All of these forms were errors before this contract.
 
+The error for an unknown statement also lists `release` and `resource record`
+among the statements it expected.
+
 A later contract that lets records or collections hold resources would need
 rules for moving part of a value. None are assumed here.
 
