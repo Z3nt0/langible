@@ -598,7 +598,7 @@ impl Validator {
         let mut typed = Vec::with_capacity(entries.len());
         let mut types = None;
         for (key, value) in entries {
-            typed.push(self.dictionary_entry(key, value, &mut types)?);
+            self.dictionary_entry(&mut typed, key, value, &mut types)?;
         }
         let (key_type, value_type) =
             types.expect("untyped dictionary literals contain at least one entry");
@@ -612,24 +612,44 @@ impl Validator {
     #[inline(never)]
     fn dictionary_entry(
         &mut self,
+        typed: &mut Vec<(TypedExpression, TypedExpression)>,
         key: Expression,
         value: Expression,
         types: &mut Option<(KeyType, ValueType)>,
-    ) -> Result<(TypedExpression, TypedExpression), Diagnostic> {
+    ) -> Result<(), Diagnostic> {
         let key = self.expression(key)?;
-        let key_type = match types {
-            Some((key_type, _)) => {
-                self.require_type(&key, key_type.kind())?;
-                *key_type
-            }
-            None => dictionary_key_type(&key)?,
-        };
+        let key_type = self.entry_key_type(&key, *types)?;
         let value = self.expression(value)?;
-        match types {
-            Some((_, value_type)) => self.require_type(&value, value_type.kind())?,
-            None => *types = Some((key_type, dictionary_value_type(&value)?)),
-        }
-        Ok((key, value))
+        let value_type = self.entry_value_type(&value, *types)?;
+        *types = Some((key_type, value_type));
+        typed.push((key, value));
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn entry_key_type(
+        &self,
+        key: &TypedExpression,
+        types: Option<(KeyType, ValueType)>,
+    ) -> Result<KeyType, Diagnostic> {
+        let Some((expected, _)) = types else {
+            return dictionary_key_type(key);
+        };
+        self.require_type(key, expected.kind())?;
+        Ok(expected)
+    }
+
+    #[inline(never)]
+    fn entry_value_type(
+        &self,
+        value: &TypedExpression,
+        types: Option<(KeyType, ValueType)>,
+    ) -> Result<ValueType, Diagnostic> {
+        let Some((_, expected)) = types else {
+            return dictionary_value_type(value);
+        };
+        self.require_type(value, expected.kind())?;
+        Ok(expected)
     }
 
     #[inline(never)]
@@ -1171,14 +1191,8 @@ impl Validator {
                 body,
             } => self.for_statement(item, value, source, body),
             Statement::Return(value) => self.return_statement(value),
-            Statement::Function(function) => Err(Diagnostic::syntax(
-                function.name.position,
-                "functions can only be declared at top level",
-            )),
-            Statement::Record(record) => Err(Diagnostic::syntax(
-                record.name.position,
-                "records can only be declared at top level",
-            )),
+            Statement::Function(function) => Err(misplaced(&function.name, "functions")),
+            Statement::Record(record) => Err(misplaced(&record.name, "records")),
         }
     }
 
@@ -1222,8 +1236,10 @@ impl Validator {
         else_body: Option<Vec<Statement>>,
     ) -> Result<ValidatedStatement, Diagnostic> {
         let mut validated = Vec::with_capacity(branches.len());
-        for branch in branches {
-            validated.push(self.branch(branch)?);
+        for Branch { condition, body } in branches {
+            let condition = self.condition(condition)?;
+            let body = self.block(body)?;
+            validated.push(ValidatedBranch { condition, body });
         }
         let else_body = match else_body {
             Some(body) => Some(self.block(body)?),
@@ -1232,14 +1248,6 @@ impl Validator {
         Ok(ValidatedStatement::If {
             branches: validated,
             else_body,
-        })
-    }
-
-    #[inline(never)]
-    fn branch(&mut self, branch: Branch) -> Result<ValidatedBranch, Diagnostic> {
-        Ok(ValidatedBranch {
-            condition: self.condition(branch.condition)?,
-            body: self.block(branch.body)?,
         })
     }
 
@@ -1361,6 +1369,14 @@ impl Validator {
             body,
         })
     }
+}
+
+#[inline(never)]
+fn misplaced(name: &Name, declarations: &str) -> Diagnostic {
+    Diagnostic::syntax(
+        name.position,
+        format!("{declarations} can only be declared at top level"),
+    )
 }
 
 fn check_field_names(record: &Record) -> Result<(), Diagnostic> {
