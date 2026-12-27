@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -231,9 +232,17 @@ pub fn build(program: &CompiledProgram, output: &Path) -> Result<(), DriverError
 }
 
 pub fn run(program: &CompiledProgram) -> Result<i32, DriverError> {
+    run_with_args(program, &[])
+}
+
+pub fn run_with_args(
+    program: &CompiledProgram,
+    arguments: &[OsString],
+) -> Result<i32, DriverError> {
     with_workspace(&std::env::temp_dir(), |directory| {
         let executable = native_compile(program, directory)?;
         let status = Command::new(&executable)
+            .args(arguments)
             .status()
             .map_err(|error| file_error("execute program", &executable, error))?;
         Ok(status.code().unwrap_or(1))

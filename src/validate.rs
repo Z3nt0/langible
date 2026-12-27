@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, FieldUpdate, Function,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, FieldUpdate, Function, Input,
     ItemType, KeyType, ListEnd, Name, Program, Record, RecordId, Stage, Statement, Update,
     ValueType,
 };
@@ -96,6 +96,16 @@ pub(crate) enum TypedStage {
 }
 
 pub(crate) enum ValidatedStatement {
+    ReadArgument {
+        id: BindingId,
+        index: usize,
+        kind: ItemType,
+    },
+    ReadFile {
+        id: BindingId,
+        path: Box<TypedExpression>,
+        position: Position,
+    },
     Declare {
         id: BindingId,
         value: TypedExpression,
@@ -143,8 +153,15 @@ pub(crate) struct ValidatedFunction {
     pub body: Vec<ValidatedStatement>,
 }
 
+pub(crate) struct Argument {
+    pub number: i64,
+    pub name: String,
+    pub position: Position,
+}
+
 pub(crate) struct ValidatedProgram {
     pub records: Vec<Record>,
+    pub arguments: Vec<Argument>,
     pub functions: Vec<ValidatedFunction>,
     pub statements: Vec<ValidatedStatement>,
 }
@@ -165,6 +182,7 @@ struct Signature {
 struct Validator {
     records: Vec<Record>,
     record_ids: HashMap<String, RecordId>,
+    arguments: Vec<Argument>,
     functions: HashMap<String, Signature>,
     scopes: Vec<HashMap<String, Binding>>,
     result: Option<Type>,
@@ -232,7 +250,9 @@ fn always_returns(statements: &[ValidatedStatement]) -> bool {
             else_body.as_deref().is_some_and(always_returns)
                 && branches.iter().all(|branch| always_returns(&branch.body))
         }
-        ValidatedStatement::Declare { .. }
+        ValidatedStatement::ReadArgument { .. }
+        | ValidatedStatement::ReadFile { .. }
+        | ValidatedStatement::Declare { .. }
         | ValidatedStatement::Set { .. }
         | ValidatedStatement::SetField { .. }
         | ValidatedStatement::Show(_)
@@ -964,8 +984,63 @@ impl Validator {
             .collect()
     }
 
+    fn read(
+        &mut self,
+        position: Position,
+        name: Name,
+        input: Input,
+        kind: Type,
+        type_position: Position,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        self.require_available(&name)?;
+        match input {
+            Input::Argument(number) => {
+                let argument_type = match kind {
+                    Type::Text => ItemType::Text,
+                    Type::Integer => ItemType::Integer,
+                    Type::Boolean | Type::List(_) | Type::Dictionary(..) | Type::Record(_) => {
+                        return Err(Diagnostic::syntax(
+                            type_position,
+                            "an argument can be read as Text or Integer",
+                        ));
+                    }
+                };
+                let index = self.arguments.len();
+                self.arguments.push(Argument {
+                    number,
+                    name: name.text.clone(),
+                    position,
+                });
+                let id = self.declare(name, BindingKind::Fixed, kind)?;
+                Ok(ValidatedStatement::ReadArgument {
+                    id,
+                    index,
+                    kind: argument_type,
+                })
+            }
+            Input::File(path) => {
+                let path = self.checked_operand(*path, Type::Text)?;
+                if kind != Type::Dictionary(KeyType::Text, ValueType::Integer) {
+                    return Err(Diagnostic::syntax(
+                        type_position,
+                        "a file can be read as Dictionary of Text to Integer",
+                    ));
+                }
+                let id = self.declare(name, BindingKind::Fixed, kind)?;
+                Ok(ValidatedStatement::ReadFile { id, path, position })
+            }
+        }
+    }
+
     fn statement(&mut self, statement: Statement) -> Result<ValidatedStatement, Diagnostic> {
         match statement {
+            Statement::Read {
+                position,
+                name,
+                input,
+                kind,
+                type_position,
+            } => self.read(position, name, input, kind, type_position),
             Statement::Declare { kind, name, value } => {
                 self.require_available(&name)?;
                 let value = self.expression(value)?;
@@ -1127,7 +1202,8 @@ fn check_declared_names(statements: &[Statement]) -> Result<(), Diagnostic> {
         let name = match statement {
             Statement::Function(function) => &function.name,
             Statement::Record(record) => &record.name,
-            Statement::Declare { .. }
+            Statement::Read { .. }
+            | Statement::Declare { .. }
             | Statement::Set { .. }
             | Statement::SetField(_)
             | Statement::Show(_)
@@ -1203,6 +1279,7 @@ pub(crate) fn validate(program: Program) -> Result<ValidatedProgram, Diagnostic>
             .map(|record| (record.name.text.clone(), record.id))
             .collect(),
         records,
+        arguments: Vec::new(),
         functions: signatures(&statements),
         scopes: vec![HashMap::new()],
         result: None,
@@ -1218,6 +1295,7 @@ pub(crate) fn validate(program: Program) -> Result<ValidatedProgram, Diagnostic>
     }
     Ok(ValidatedProgram {
         records: validator.records,
+        arguments: validator.arguments,
         functions,
         statements: top_level,
     })

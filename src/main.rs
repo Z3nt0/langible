@@ -13,14 +13,20 @@ use langible::{Diagnostic, compile};
 
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
 
-const USAGE: &str = "usage: langible check <source.ngbl>\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl>\n       langible --help\n       langible --version\n";
+const USAGE: &str = "usage: langible check <source.ngbl>\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl> [arguments...]\n       langible --help\n       langible --version\n";
 
 enum Command {
     Help,
     Version,
     Check(PathBuf),
-    Build { source: PathBuf, output: PathBuf },
-    Run(PathBuf),
+    Build {
+        source: PathBuf,
+        output: PathBuf,
+    },
+    Run {
+        source: PathBuf,
+        arguments: Vec<OsString>,
+    },
 }
 
 #[derive(Debug)]
@@ -93,7 +99,10 @@ fn arguments(args: Vec<OsString>) -> Result<Command, CliError> {
         [command] if command == "--help" => Ok(Command::Help),
         [command] if command == "--version" => Ok(Command::Version),
         [command, source] if command == "check" => Ok(Command::Check(source.into())),
-        [command, source] if command == "run" => Ok(Command::Run(source.into())),
+        [command, source, arguments @ ..] if command == "run" => Ok(Command::Run {
+            source: source.into(),
+            arguments: arguments.to_vec(),
+        }),
         [command, source] if command == "build" => {
             let source = PathBuf::from(source);
             let output = source.with_extension(env::consts::EXE_EXTENSION);
@@ -147,7 +156,10 @@ fn execute(command: Command) -> Result<i32, CliError> {
         Command::Build { source, output } => {
             driver::build(&read_program(&source)?, &output).map_err(CliError::Driver)?
         }
-        Command::Run(path) => return driver::run(&read_program(&path)?).map_err(CliError::Driver),
+        Command::Run { source, arguments } => {
+            return driver::run_with_args(&read_program(&source)?, &arguments)
+                .map_err(CliError::Driver);
+        }
     }
     Ok(0)
 }

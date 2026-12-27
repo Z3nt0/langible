@@ -167,6 +167,15 @@ show copy"#,
 }
 
 #[test]
+fn dictionary_named_path_function_ends_before_the_read_type() {
+    let program = Program::new(
+        "function dictionary() returns Text\nreturn \"roster.txt\"\nend\nread scores from file dictionary() as Dictionary of Text to Integer\nshow scores",
+    );
+    program.file("roster.txt", "Ana,72");
+    assert_output(program.run(&[]), "{\"Ana\" to 72}\n", "");
+}
+
+#[test]
 fn integer_arguments_use_signed_decimal_and_allow_spaces_and_tabs() {
     let program = Program::new("read x from argument 1 as Integer\nshow x");
     program.build();

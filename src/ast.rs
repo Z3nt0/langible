@@ -364,7 +364,19 @@ pub(crate) struct Branch {
     pub body: Vec<Statement>,
 }
 
+pub(crate) enum Input {
+    Argument(i64),
+    File(Box<Expression>),
+}
+
 pub(crate) enum Statement {
+    Read {
+        position: Position,
+        name: Name,
+        input: Input,
+        kind: Type,
+        type_position: Position,
+    },
     Declare {
         kind: BindingKind,
         name: Name,

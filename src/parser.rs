@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Field, FieldUpdate, Function,
-    ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Program, Record, RecordId,
-    Stage, Statement, Type, Update, ValueType,
+    Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Program, Record,
+    RecordId, Stage, Statement, Type, Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -565,6 +565,13 @@ impl Parser {
                         return false;
                     }
                     depth -= 1;
+                }
+                TokenKind::Word(word)
+                    if depth == 0
+                        && word == "as"
+                        && self.words_at(index + 2, &["Dictionary", "of"]) =>
+                {
+                    return false;
                 }
                 TokenKind::Word(word) if depth == 0 && word == delimiter && index > 0 => {
                     return true;
@@ -1537,6 +1544,74 @@ impl Parser {
         })
     }
 
+    fn argument_position(&mut self) -> Result<i64, Diagnostic> {
+        let token = self.take()?;
+        let TokenKind::Integer(digits) = token.kind else {
+            return Err(Diagnostic::syntax(
+                token.position,
+                "expected a position such as 1 after 'argument'",
+            ));
+        };
+        let number = digits.parse::<i64>().map_err(|_| {
+            Diagnostic::syntax(
+                token.position,
+                "integer literal is outside the signed 64-bit range",
+            )
+        })?;
+        if number == 0 {
+            return Err(Diagnostic::syntax(
+                token.position,
+                "argument positions start at 1",
+            ));
+        }
+        Ok(number)
+    }
+
+    fn read_statement(
+        &mut self,
+        position: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
+        if depth != 0 {
+            return Err(Diagnostic::syntax(
+                position,
+                "read is only allowed at top level, outside blocks and functions",
+            ));
+        }
+        let name = self.name()?;
+        self.require_word("from", "expected 'from' after the binding name")?;
+        let input = match self.front_word() {
+            Some("argument") => {
+                self.take()?;
+                Input::Argument(self.argument_position()?)
+            }
+            Some("file") => {
+                self.take()?;
+                Input::File(Box::new(self.expression(0, depth)?))
+            }
+            _ => {
+                return Err(Diagnostic::syntax(
+                    self.position(),
+                    "expected 'argument' or 'file' after 'from'",
+                ));
+            }
+        };
+        self.require_word("as", "expected 'as' and a type after the input")?;
+        let type_position = self.position();
+        let kind = self.type_name()?;
+        if style == BlockStyle::Sentence {
+            self.finish_sentence()?;
+        }
+        Ok(Statement::Read {
+            position,
+            name,
+            input,
+            kind,
+            type_position,
+        })
+    }
+
     fn statement(&mut self, depth: usize) -> Result<Statement, Diagnostic> {
         let token = self.take()?;
         let word = match token.kind {
@@ -1558,6 +1633,7 @@ impl Parser {
             BlockStyle::Compact
         };
         match word.as_str() {
+            "read" | "Read" => self.read_statement(token.position, depth, style),
             "let" | "Let" | "var" => {
                 let name = self.name()?;
                 let kind = if style == BlockStyle::Sentence {
@@ -1615,7 +1691,7 @@ impl Parser {
             )),
             _ => Err(Diagnostic::syntax(
                 token.position,
-                "expected 'let', 'var', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'return', 'function', or 'record'; use 'set' to update an existing binding",
+                "expected 'let', 'var', 'read', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'return', 'function', or 'record'; use 'set' to update an existing binding",
             )),
         }
     }

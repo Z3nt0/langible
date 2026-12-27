@@ -1,24 +1,23 @@
 use std::collections::HashSet;
 
-use crate::ast::{BinaryOperator, ListEnd, Record, Type, Update};
+use crate::ast::{BinaryOperator, ItemType, ListEnd, Record, Type, Update};
 use crate::validate::{
-    BindingId, FieldId, FunctionId, TypedExpression, TypedStage, ValidatedFunction,
+    Argument, BindingId, FieldId, FunctionId, TypedExpression, TypedStage, ValidatedFunction,
     ValidatedProgram, ValidatedStatement, Value,
 };
 
 const PRELUDE: &str = r#"use std::collections::{HashMap, hash_map::Entry};
+use std::env;
+use std::ffi::OsString;
+use std::fs;
 use std::hash::Hash;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-struct _NgblError {
-    line: usize,
-    column: usize,
-    message: String,
-}
+struct _NgblError(String);
 
 fn _ngbl_error(line: usize, column: usize, message: impl Into<String>) -> _NgblError {
-    _NgblError { line, column, message: message.into() }
+    _NgblError(format!("runtime error at {line}:{column}: {}", message.into()))
 }
 
 fn _ngbl_checked(value: Option<i64>, line: usize, column: usize) -> Result<i64, _NgblError> {
@@ -189,6 +188,114 @@ fn _ngbl_enter(depth: usize, line: usize, column: usize) -> Result<usize, _NgblE
     }
     Ok(depth + 1)
 }
+
+struct _NgblArgument {
+    number: i64,
+    name: &'static str,
+    line: usize,
+    column: usize,
+}
+
+fn _ngbl_arguments(reads: &[_NgblArgument], expected: i64) -> Result<&'static [OsString], _NgblError> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let given = args.len() as i64;
+    if given == expected {
+        return Ok(args.leak());
+    }
+    let needed = match expected {
+        0 => "no arguments".to_owned(),
+        1 => "1 argument".to_owned(),
+        n => format!("{n} arguments"),
+    };
+    let count = if given == 0 { "none".to_owned() } else { given.to_string() };
+    let message = format!("this program needs {needed}, but was given {count}");
+    if let Some(read) = reads.iter().filter(|read| read.number > given).min_by_key(|read| read.number) {
+        return Err(_ngbl_error(read.line, read.column,
+            format!("argument {} for '{}' is missing; {message}", read.number, read.name)));
+    }
+    Err(_NgblError(format!("runtime error: {message}")))
+}
+"#;
+
+const INPUTS: &str = r#"
+enum _NgblIntegerError {
+    Invalid,
+    OutsideRange,
+}
+
+fn _ngbl_integer(value: &str) -> Result<i64, _NgblIntegerError> {
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(_NgblIntegerError::Invalid);
+    }
+    value.parse().map_err(|_| _NgblIntegerError::OutsideRange)
+}
+
+impl _NgblArgument {
+    fn text(&self, args: &'static [OsString]) -> Result<&'static str, _NgblError> {
+        args[(self.number - 1) as usize].to_str().ok_or_else(|| _ngbl_error(self.line, self.column,
+            format!("argument {} for '{}' is not valid Unicode text", self.number, self.name)))
+    }
+
+    fn integer(&self, args: &'static [OsString]) -> Result<i64, _NgblError> {
+        let value = self.text(args)?.trim_matches([' ', '\t']);
+        _ngbl_integer(value).map_err(|error| {
+            let reason = match error {
+                _NgblIntegerError::Invalid => "must be a whole number, but it is",
+                _NgblIntegerError::OutsideRange => "is outside the signed 64-bit range:",
+            };
+            _ngbl_error(self.line, self.column,
+                format!("argument {} for '{}' {reason} {}", self.number, self.name, value.field()))
+        })
+    }
+}
+"#;
+
+const FILE_INPUT: &str = r#"
+fn _ngbl_read_file(path: &str, line: usize, column: usize) -> Result<_NgblDictionary<&'static str, i64>, _NgblError> {
+    let display = path.replace('\r', "\\r").replace('\n', "\\n");
+    let contents: &'static str = fs::read_to_string(path).map_err(|error| {
+        let message = match error.kind() {
+            io::ErrorKind::NotFound => format!("could not find the file '{display}'; check the name and the folder the program runs in"),
+            io::ErrorKind::InvalidData => format!("the file '{display}' is not UTF-8 text; save it as UTF-8 and try again"),
+            _ => format!("could not read the file '{display}': {error}"),
+        };
+        _ngbl_error(line, column, message)
+    })?.leak();
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
+    let mut dictionary = _NgblDictionary::with_capacity(0);
+    let mut lines = Vec::new();
+    for (index, row) in contents.lines().enumerate() {
+        let number = index + 1;
+        let row = row.trim_matches([' ', '\t']);
+        if row.is_empty() {
+            continue;
+        }
+        let problem = |reason: &str| _ngbl_error(line, column, format!("line {number} of '{display}' {reason}"));
+        if row.contains('"') {
+            return Err(problem("has a double quote, which is not supported"));
+        }
+        let Some((name, value)) = row.split_once(',')
+            .map(|(name, value)| (name.trim_end_matches([' ', '\t']), value.trim_start_matches([' ', '\t'])))
+            .filter(|(name, value)| !name.is_empty() && !value.contains(','))
+        else {
+            return Err(problem("must have text, one comma, then a whole number"));
+        };
+        let score = _ngbl_integer(value).map_err(|error| {
+            let reason = match error {
+                _NgblIntegerError::Invalid => "must have a whole number after the comma, but it has",
+                _NgblIntegerError::OutsideRange => "has a number outside the signed 64-bit range:",
+            };
+            problem(&format!("{reason} {}", value.field()))
+        })?;
+        if let Some(first) = _ngbl_index(&dictionary, name) {
+            return Err(problem(&format!("repeats {} from line {}", name.field(), lines[first])));
+        }
+        _ngbl_update(&mut dictionary, name, _NgblUpdate::Add(score), line, column)?;
+        lines.push(number);
+    }
+    Ok(dictionary)
+}
 "#;
 
 const PROGRAM_START: &str = r#"
@@ -207,7 +314,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            if writeln!(io::stderr().lock(), "runtime error at {}:{}: {}", error.line, error.column, error.message).is_err() {
+            if writeln!(io::stderr().lock(), "{}", error.0).is_err() {
                 return ExitCode::FAILURE;
             }
             ExitCode::FAILURE
@@ -508,7 +615,9 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
             | ValidatedStatement::ForEach { body, .. } => {
                 collect_updates(body, updated);
             }
-            ValidatedStatement::Declare { .. }
+            ValidatedStatement::ReadArgument { .. }
+            | ValidatedStatement::ReadFile { .. }
+            | ValidatedStatement::Declare { .. }
             | ValidatedStatement::Show(_)
             | ValidatedStatement::Return(_) => {}
         }
@@ -584,6 +693,32 @@ fn returned(value: &TypedExpression, bindings: &Bindings) -> String {
 fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Bindings) {
     for statement in body {
         match statement {
+            ValidatedStatement::ReadArgument {
+                id: BindingId(id),
+                index,
+                kind,
+            } => {
+                let method = match kind {
+                    ItemType::Text => "text",
+                    ItemType::Integer => "integer",
+                    ItemType::Record(_) => unreachable!("arguments are read as Text or Integer"),
+                };
+                rust.push_str(&format!(
+                    "let _binding_{id} = _READS[{index}].{method}(_args)?;\n"
+                ));
+            }
+            ValidatedStatement::ReadFile {
+                id: BindingId(id),
+                path,
+                position,
+            } => {
+                rust.push_str(&format!(
+                    "let _binding_{id} = _ngbl_read_file({}, {}, {})?;\n",
+                    expression(path),
+                    position.line,
+                    position.column
+                ));
+            }
             ValidatedStatement::Declare {
                 id: BindingId(id),
                 value,
@@ -721,6 +856,20 @@ fn function(rust: &mut String, function: &ValidatedFunction, bindings: &Bindings
     rust.push_str("}\n");
 }
 
+fn arguments(rust: &mut String, reads: &[Argument]) {
+    let expected = reads.iter().map(|read| read.number).max().unwrap_or(0);
+    rust.push_str("const _READS: &[_NgblArgument] = &[\n");
+    for read in reads {
+        rust.push_str(&format!(
+            "_NgblArgument {{ number: {}, name: {:?}, line: {}, column: {} }},\n",
+            read.number, read.name, read.position.line, read.position.column
+        ));
+    }
+    rust.push_str(&format!(
+        "];\nlet _args = _ngbl_arguments(_READS, {expected})?;\n"
+    ));
+}
+
 pub(crate) fn generate(program: &ValidatedProgram) -> String {
     let mut bindings = Bindings {
         updated: HashSet::new(),
@@ -737,10 +886,21 @@ pub(crate) fn generate(program: &ValidatedProgram) -> String {
     for declared in &program.records {
         record(&mut rust, declared);
     }
+    let reads_file = program
+        .statements
+        .iter()
+        .any(|s| matches!(s, ValidatedStatement::ReadFile { .. }));
+    if reads_file || !program.arguments.is_empty() {
+        rust.push_str(INPUTS);
+    }
+    if reads_file {
+        rust.push_str(FILE_INPUT);
+    }
     for validated in &program.functions {
         function(&mut rust, validated, &bindings);
     }
     rust.push_str(PROGRAM_START);
+    arguments(&mut rust, &program.arguments);
     statements(&mut rust, &program.statements, &bindings);
     rust.push_str(ENTRY_POINT);
     rust
