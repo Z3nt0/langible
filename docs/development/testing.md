@@ -114,6 +114,22 @@ in an acceptance test.
 The suite invokes the actual installed Rust compiler and native linker. It needs
 neither a database nor network access. Windows x64 is the verified platform.
 
+## Compiler fuzzing
+
+`tests/fuzz.rs` runs 3,000 cases by default with seed 42. It alternates between
+random characters, Langible tokens, and edits to sorted `.ngbl` files in
+`examples/` and `benches/workloads/`. Edits delete, duplicate, or swap lines
+or tokens, change indentation, or truncate the source. Each call to
+`langible::compile` must finish within 30 seconds without panicking and either
+generate Rust or report a positive line and column no later than one line past
+the source. The test never builds or runs the generated Rust.
+
+For a longer run in Git Bash, use
+`LANGIBLE_FUZZ_CASES=200000 LANGIBLE_FUZZ_SEED=123 cargo test --locked --offline --test fuzz -- --nocapture`.
+Both settings take unsigned decimal integers. The case count must be positive.
+To replay a failure on the same checkout, set the seed and case count to the
+reported seed and one-based case number.
+
 ## Developer preview
 
 Before announcing a preview, repeat the [preview guide](developer-preview.md) from

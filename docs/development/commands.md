@@ -13,6 +13,7 @@ Run in this order:
 | `cargo clippy --locked --offline --all-targets -- -D warnings` | Lint all targets |
 | `cargo check --locked --offline --all-targets` | Typecheck all targets |
 | `cargo fmt --check` | Verify Rust formatting |
+| `LANGIBLE_FUZZ_CASES=200000 LANGIBLE_FUZZ_SEED=123 cargo test --locked --offline --test fuzz -- --nocapture` | Optional longer [front-end fuzz campaign](testing.md#compiler-fuzzing) in Git Bash |
 
 Cargo.lock is committed. There are no third-party dependencies, so these commands
 do not require registry access. The native-execution tests require `rustc` and a
