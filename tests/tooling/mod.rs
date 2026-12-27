@@ -30,6 +30,7 @@ impl Fixture {
 
     pub fn invoke(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_langible"))
+            .env("LANGIBLE_NO_CACHE", "1")
             .current_dir(&self.0)
             .args(args)
             .output()

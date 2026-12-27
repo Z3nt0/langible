@@ -47,6 +47,7 @@ fn check_output(directory: &ExampleDirectory, opening: usize, source: &str, expe
     let path = directory.0.join(format!("line-{opening}.ngbl"));
     fs::write(&path, source).expect("the example program can be written");
     let output = Command::new(env!("CARGO_BIN_EXE_langible"))
+        .env("LANGIBLE_NO_CACHE", "1")
         .arg("run")
         .arg(path)
         .output()

@@ -60,7 +60,7 @@ line and Unicode-character column numbers. Invalid input must fail before invoki
 | --- | --- |
 | `langible check source.ngbl` | Parse and validate; do not invoke `rustc` or execute the program |
 | `langible build source.ngbl [-o output]` | Compile a native executable without executing it |
-| `langible run source.ngbl` | Compile in a temporary directory, execute, and return its exit status |
+| `langible run source.ngbl` | Compile in a temporary directory or reuse a [cached executable](../architecture/compiler.md#executable-cache), execute, and return its exit status |
 | `langible --help` | Display command usage |
 | `langible --version` | Display the compiler version |
 
@@ -68,7 +68,8 @@ The default build output is the input path with its extension replaced by the
 platform's executable extension. Existing output files are never overwritten.
 Builds create an isolated staging directory alongside the destination and publish
 the binary using a non-overwriting hard link. A filesystem supporting hard links
-is required for `build`. `run` needs only temporary-file support.
+is required for `build`. `run` needs only temporary-file support;
+its cache is optional.
 
 Input paths and process arguments are passed directly to operating-system APIs,
 without a shell. Langible text must be escaped as data when generating Rust.

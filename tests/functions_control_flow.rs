@@ -25,7 +25,11 @@ fn invoke(command: &str, source: &str, toolchain: bool) -> Output {
     let path = directory.0.join("program.ngbl");
     fs::write(&path, source).expect("source can be written");
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_langible"));
-    compiler.arg(command).arg(path).env("RUST_BACKTRACE", "1");
+    compiler
+        .arg(command)
+        .arg(path)
+        .env("RUST_BACKTRACE", "1")
+        .env("LANGIBLE_NO_CACHE", "1");
     if !toolchain {
         compiler.env("PATH", "");
     }

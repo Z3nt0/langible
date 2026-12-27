@@ -17,6 +17,7 @@ fn run(example: &str, extra: &str, stdout: &str, stderr: &str) {
     fs::File::create_new(&path).expect("exclusive source path");
     fs::write(&path, format!("{example}\n{extra}")).expect("write source");
     let output = Command::new(env!("CARGO_BIN_EXE_langible"))
+        .env("LANGIBLE_NO_CACHE", "1")
         .arg("run")
         .arg(&path)
         .env("RUST_BACKTRACE", "1")

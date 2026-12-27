@@ -38,7 +38,9 @@ impl Drop for TestDirectory {
 }
 
 fn compiler() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_langible"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langible"));
+    command.env("LANGIBLE_NO_CACHE", "1");
+    command
 }
 
 fn invoke(mode: &str, path: &Path) -> Output {

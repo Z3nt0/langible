@@ -182,8 +182,9 @@ cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe
 ```
 
 Existing output files are never overwritten; use a new output name for another
-build. `check` validates without invoking `rustc`. `run` compiles and executes in
-a temporary directory.
+build. `check` validates without invoking `rustc`. `run` compiles in a
+temporary directory and [reuses the executable](docs/architecture/compiler.md#executable-cache)
+while the program is unchanged.
 
 Rewrite a program in the standard layout, or get errors as JSON for an editor:
 

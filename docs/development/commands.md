@@ -80,6 +80,16 @@ done
 
 It prints nothing when every file is canonical.
 
+`run` reuses the executable from an earlier run of the same program. Set these
+environment variables to change that:
+
+| Variable | Effect |
+| --- | --- |
+| `LANGIBLE_NO_CACHE=1` | Compile on every run and store nothing |
+| `LANGIBLE_CACHE_DIR=<directory>` | Keep executables in this directory instead of the [default location](../architecture/compiler.md#executable-cache) |
+
+It is safe to delete the cache directory at any time.
+
 `cargo run` launches the compiler; the later `run` is Langible's own subcommand.
 See the [first compiler contract](../specs/first-compiler.md) for CLI behavior and
 the [numbers/list extension](../specs/numbers-and-collections.md) for expression

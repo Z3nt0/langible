@@ -1,4 +1,6 @@
 mod ast;
+mod cache;
+mod cleanup;
 mod codegen;
 mod diagnostic;
 pub mod driver;

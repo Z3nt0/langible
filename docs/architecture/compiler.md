@@ -31,6 +31,8 @@ Rust syntax or semantic rule.
 | `codegen` | Emit Rust functions and statements from validated input, escaping text as data |
 | `prelude` | Select the runtime helpers that a generated program needs |
 | `driver` | Stage files, invoke `rustc`, publish outputs, execute on `run`, clean up |
+| `cache` | Store and validate executables that `run` can reuse |
+| `cleanup` | Remove staging directories, retrying while Windows briefly locks a finished program |
 | `diagnostic` | Structured source diagnostics shared by frontend stages |
 | `format_file` | Replace a source file with its formatted text through a temporary file |
 | `json_diagnostics` | Write a diagnostic and its suggested fix as one line of JSON |
@@ -251,6 +253,35 @@ Generated Rust stays in an exclusively created staging directory. Build staging
 is on the output filesystem, so a hard link can publish without overwriting an
 existing path. Run staging is in the system temporary directory. Cleanup is
 explicit, including failure paths, and cleanup errors are reported.
+
+### Executable cache
+
+`run` keeps the executables it builds and reuses one when nothing that affects it
+has changed. `build` and `check` do not use the cache. Entries are in the user's
+cache directory, never beside the source: `%LOCALAPPDATA%\langible` on Windows,
+`~/Library/Caches/langible` on macOS, and `$XDG_CACHE_HOME/langible` or
+`~/.cache/langible` elsewhere. The system temporary directory is not used, because
+other users could place an executable there. `LANGIBLE_CACHE_DIR` selects another
+directory. A nonempty `LANGIBLE_NO_CACHE` turns the cache off.
+
+An entry is named by the FNV-1a hash of the generated Rust, the `rustc` flags, and
+the compiler's target. Its `record` file holds those inputs in full, the output of
+`rustc -vV`, and a checksum of the executable. `run` compares the whole record
+before reusing an entry, so a hash collision or a different `rustc` version causes
+a rebuild. The version is checked on every reuse. A missing, incomplete, or
+damaged entry is also rebuilt. The checksum detects damage, not deliberate
+tampering by someone who can already write to the user's cache.
+
+Program arguments are not part of the record, because they do not affect the
+executable. Each run passes its own arguments to the new or cached executable. A
+program that reads a file reads it again on every run.
+
+A new entry is written to its own directory and then renamed into place, so
+simultaneous runs never use a partial entry. The cache keeps the 32 newest entries.
+A failure to read or write the cache does not stop a run or print a message; the
+program is compiled as usual. The record does not cover changes to the native
+linker or its libraries. Set `LANGIBLE_NO_CACHE` or delete the directory after
+changing those.
 
 The CLI maps frontend errors back to the original `.ngbl` path and character
 position. Backend failures are reported as toolchain failures without displaying

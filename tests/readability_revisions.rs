@@ -25,6 +25,7 @@ fn run(source: &str) -> Output {
     let path = directory.0.join("program.ngbl");
     fs::write(&path, source).expect("source can be written");
     Command::new(env!("CARGO_BIN_EXE_langible"))
+        .env("LANGIBLE_NO_CACHE", "1")
         .arg("run")
         .arg(path)
         .env("RUST_BACKTRACE", "1")

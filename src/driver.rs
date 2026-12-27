@@ -4,22 +4,21 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::thread;
-use std::time::Duration;
 
 use crate::CompiledProgram;
+use crate::cache;
+use crate::cleanup::remove_directory;
+
+const RUSTC_FLAGS: [&str; 4] = [
+    "--edition=2024",
+    "--crate-name=langible_program",
+    "-C",
+    "opt-level=2",
+];
 
 static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(0);
-
-const CLEANUP_DELAYS: [Duration; 5] = [
-    Duration::from_millis(25),
-    Duration::from_millis(50),
-    Duration::from_millis(100),
-    Duration::from_millis(200),
-    Duration::from_millis(400),
-];
 
 #[derive(Debug)]
 pub enum DriverError {
@@ -140,7 +139,7 @@ fn with_workspace<T>(
         )
     })?;
     let result = action(&directory);
-    match (result, remove_workspace(&directory)) {
+    match (result, remove_directory(&directory)) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) => Err(error),
         (result, Err(source)) => {
@@ -157,47 +156,13 @@ fn with_workspace<T>(
     }
 }
 
-fn remove_workspace(directory: &Path) -> io::Result<()> {
-    remove_with_retry(directory, |path| fs::remove_dir_all(path), &CLEANUP_DELAYS)
-}
-
-fn remove_with_retry(
-    path: &Path,
-    mut remove: impl FnMut(&Path) -> io::Result<()>,
-    delays: &[Duration],
-) -> io::Result<()> {
-    let mut result = remove(path);
-    for delay in delays {
-        match &result {
-            Err(error) if is_transient_lock(error) => {
-                thread::sleep(*delay);
-                result = match remove(path) {
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-                    other => other,
-                };
-            }
-            _ => break,
-        }
-    }
-    result
-}
-
-fn is_transient_lock(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy
-    )
-}
-
 fn native_compile(program: &CompiledProgram, directory: &Path) -> Result<PathBuf, DriverError> {
     let source = directory.join("program.rs");
     fs::write(&source, program.rust_source())
         .map_err(|error| file_error("write generated source", &source, error))?;
     let executable = directory.join(format!("program{}", std::env::consts::EXE_SUFFIX));
     let output = Command::new("rustc")
-        .arg("--edition=2024")
-        .arg("--crate-name=langible_program")
-        .args(["-C", "opt-level=2"])
+        .args(RUSTC_FLAGS)
         .arg(&source)
         .arg("-o")
         .arg(&executable)
@@ -232,96 +197,63 @@ pub fn build(program: &CompiledProgram, output: &Path) -> Result<(), DriverError
 }
 
 pub fn run(program: &CompiledProgram, arguments: &[OsString]) -> Result<i32, DriverError> {
-    with_workspace(&std::env::temp_dir(), |directory| {
-        let executable = native_compile(program, directory)?;
-        let status = Command::new(&executable)
-            .args(arguments)
-            .status()
-            .map_err(|error| file_error("execute program", &executable, error))?;
-        Ok(status.code().unwrap_or(1))
+    let Some(entry) = cache::Entry::locate(&RUSTC_FLAGS, program.rust_source()) else {
+        return compile_and_run(program, arguments, |_| {});
+    };
+    let query = start_version_query();
+    if !entry.exists() {
+        return compile_and_run(program, arguments, |executable| {
+            if let Some(version) = rustc_version(query) {
+                entry.store(&version, executable);
+            }
+        });
+    }
+    let Some(version) = rustc_version(query) else {
+        return compile_and_run(program, arguments, |_| {});
+    };
+    if let Some(executable) = entry.executable(&version)
+        && let Ok(code) = execute(&executable, arguments)
+    {
+        return Ok(code);
+    }
+    compile_and_run(program, arguments, |executable| {
+        entry.store(&version, executable);
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-    use std::time::Duration;
+fn compile_and_run(
+    program: &CompiledProgram,
+    arguments: &[OsString],
+    compiled: impl FnOnce(&Path),
+) -> Result<i32, DriverError> {
+    with_workspace(&std::env::temp_dir(), |directory| {
+        let executable = native_compile(program, directory)?;
+        compiled(&executable);
+        execute(&executable, arguments)
+    })
+}
 
-    fn denied() -> io::Error {
-        io::Error::from(io::ErrorKind::PermissionDenied)
-    }
+fn execute(executable: &Path, arguments: &[OsString]) -> Result<i32, DriverError> {
+    let status = Command::new(executable)
+        .args(arguments)
+        .status()
+        .map_err(|error| file_error("execute program", executable, error))?;
+    Ok(status.code().unwrap_or(1))
+}
 
-    #[test]
-    fn cleanup_retries_while_windows_holds_the_executable() {
-        let attempts = Cell::new(0);
-        let result = remove_with_retry(
-            Path::new("workspace"),
-            |_| {
-                attempts.set(attempts.get() + 1);
-                if attempts.get() < 3 {
-                    Err(denied())
-                } else {
-                    Ok(())
-                }
-            },
-            &[Duration::ZERO; 5],
-        );
-        assert!(result.is_ok());
-        assert_eq!(attempts.get(), 3);
-    }
+fn start_version_query() -> io::Result<Child> {
+    Command::new("rustc")
+        .arg("-vV")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+}
 
-    #[test]
-    fn cleanup_reports_the_error_after_the_last_retry() {
-        let attempts = Cell::new(0);
-        let result = remove_with_retry(
-            Path::new("workspace"),
-            |_| {
-                attempts.set(attempts.get() + 1);
-                Err(denied())
-            },
-            &[Duration::ZERO; 5],
-        );
-        assert_eq!(
-            result.expect_err("every attempt was denied").kind(),
-            io::ErrorKind::PermissionDenied
-        );
-        assert_eq!(attempts.get(), 6);
-    }
-
-    #[test]
-    fn cleanup_does_not_retry_other_errors() {
-        let attempts = Cell::new(0);
-        let result = remove_with_retry(
-            Path::new("workspace"),
-            |_| {
-                attempts.set(attempts.get() + 1);
-                Err(io::Error::from(io::ErrorKind::InvalidInput))
-            },
-            &[Duration::ZERO; 5],
-        );
-        assert_eq!(
-            result.expect_err("the error is not retried").kind(),
-            io::ErrorKind::InvalidInput
-        );
-        assert_eq!(attempts.get(), 1);
-    }
-
-    #[test]
-    fn cleanup_accepts_a_directory_removed_by_an_earlier_attempt() {
-        let attempts = Cell::new(0);
-        let result = remove_with_retry(
-            Path::new("workspace"),
-            |_| {
-                attempts.set(attempts.get() + 1);
-                if attempts.get() == 1 {
-                    Err(denied())
-                } else {
-                    Err(io::Error::from(io::ErrorKind::NotFound))
-                }
-            },
-            &[Duration::ZERO; 5],
-        );
-        assert!(result.is_ok());
-    }
+fn rustc_version(query: io::Result<Child>) -> Option<String> {
+    let output = query.and_then(Child::wait_with_output).ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8(output.stdout).ok())?
 }

@@ -44,7 +44,8 @@ impl Program {
         command
             .current_dir(&self.0)
             .args([mode, "src/main.ngbl"])
-            .env("RUST_BACKTRACE", "1");
+            .env("RUST_BACKTRACE", "1")
+            .env("LANGIBLE_NO_CACHE", "1");
         command
     }
 
