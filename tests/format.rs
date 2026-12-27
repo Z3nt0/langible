@@ -108,6 +108,17 @@ const USE_LINES: &[(&str, &str)] = &[
     ),
 ];
 
+const OWNERSHIP: &[(&str, &str)] = &[
+    (
+        "function add (change  visitors:List of Text,name :Text) returns Integer\nset visitors to visitors adding name\nreturn length of visitors\nend\nvar visitors=[\"Ana\"]\nshow add (\nchange   visitors\n,\"Ben\")\n",
+        "function add(change visitors: List of Text, name: Text) returns Integer\n    set visitors to visitors adding name\n    return length of visitors\nend\nvar visitors = [\"Ana\"]\nshow add(\n    change visitors,\n    \"Ben\"\n)\n",
+    ),
+    (
+        "function change (change:Integer) returns Integer\nreturn change (change-1)\nend\nshow f(change ,change - 1,change -1,change (2),change change , - change)\nshow try f (change visitors) otherwise(1)\n",
+        "function change(change: Integer) returns Integer\n    return change(change - 1)\nend\nshow f(change, change - 1, change - 1, change(2), change change, -change)\nshow try f(change visitors) otherwise (1)\n",
+    ),
+];
+
 fn assert_formats(cases: &[(&str, &str)]) {
     let fixture = Fixture::new();
     for &(before, after) in cases {
@@ -139,6 +150,11 @@ fn lays_out_records_and_read_statements() {
 #[test]
 fn lays_out_recoverable_errors() {
     assert_formats(RECOVERABLE_ERRORS);
+}
+
+#[test]
+fn ownership_marks_have_the_documented_layout() {
+    assert_formats(OWNERSHIP);
 }
 
 #[test]
