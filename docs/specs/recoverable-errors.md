@@ -108,7 +108,11 @@ End.
   `try` covers the one call that follows it. A call that can fail inside that
   call's arguments needs its own `try`.
 - `try` before a call that cannot fail is a check error.
-- `try` calls a function by name. It does not accept other expressions.
+- `try` calls a function by name. It does not accept other expressions, including
+  the making of a record.
+- A `try` expression and its call use one level of the
+  [nesting limits](functions-and-control-flow.md#nesting-limits) together. The
+  arguments and the fallback are one level deeper.
 
 ### `try` in an expression
 
@@ -206,8 +210,9 @@ This prints `["Ana", "Ben", "Cai"]`.
 `try`, `fail`, `fails`, `with`, `as`, and `otherwise` stay contextual. In an
 expression, `try` starts this form only when a call follows it. A function named
 `try` still works as `try(1)`. Words that can already follow a value, such as `is`,
-`in`, `as`, and `adding`, keep today's meaning, so `try is (3)` still compares a
-binding named `try`. After `otherwise` in a `try` expression, `fail` passes the
+`in`, `as`, `of`, and `adding`, keep today's meaning, so `try is (3)` still compares
+a binding named `try`, and `try of (entry)` still reads a field with that name. At
+the start of a statement, `try` always starts a block. After `otherwise` in a `try` expression, `fail` passes the
 failure on unless `(` follows it. Write `(fail)` for a binding with that name.
 
 ## Decisions
@@ -385,6 +390,15 @@ These programs also run as described:
 | `function f() returns Integer` / `fail with TooLow(score: 1)` / `end function` | `11:1: error: 'f' does not declare a failure; add 'or fails with TooLow' after its result type` |
 | `function f() returns Integer` / `return try checked(1) otherwise fail` / `end function` | `11:33: error: 'f' does not declare a failure; add 'or fails with TooLow' after its result type` |
 | `function f() returns Integer or fails with Text` / `return 1` / `end function` | `10:44: error: expected a record name after 'fails with'` |
+| `function f() returns Integer or TooLow` / `return 1` / `end function` | `10:33: error: expected 'fails with' and a record name after 'or'` |
+| `fail TooLow(score: 1)` | `10:6: error: expected 'with' and a record after 'fail'` |
+| `try 5 as value` | `10:5: error: expected a function call after 'try'` |
+| `show try TooLow(score: 1) otherwise 0` | `10:10: error: expected a function call after 'try'` |
+| `try checked(5) as value` / `otherwise 0` / `end try` | `11:11: error: expected 'as' and a name, or a newline, after 'otherwise'` |
+| `Try checked(5) as value:` / `Show value.` / `End.` | `12:1: error: expected 'Otherwise' before 'End'; a 'Try' block must say what happens on failure` |
+| `otherwise` | `10:1: error: unexpected 'otherwise'; it must follow the first part of a 'try' block` |
+| `Otherwise:` | `10:1: error: unexpected 'Otherwise'; it must follow the first part of a 'Try' block` |
+| `try checked(5) as value` / `show value` / `otherwise` / `end if` | `13:1: error: this 'end if' closes a 'try' opened at 10:1` |
 
 These two cases replace the shared declarations with a complete program:
 
@@ -414,7 +428,8 @@ reports `11:32: error: 'low' fails with TooLow, but 'report' fails with Refused;
 ## Migration
 
 No existing program changes meaning, because each new form is a syntax error
-today. Runtime errors keep their text. The examples can keep their current
+today. The error for a line that starts with no known statement lists `try` and
+`fail` with the other statements. Runtime errors keep their text. The examples can keep their current
 stand-in results; changing one to a recoverable error is a separate edit.
 
 ## Implementation notes
