@@ -240,6 +240,18 @@ or a `try` expression never changes the indentation.
 `use`, `Use`, and `from` can also be names. The parser decides, so a function named
 `use` is laid out as a call.
 
+### Ownership marks
+
+[Ownership marks](ownership.md) follow the rules above. This section states how.
+
+- `change` has one space between it and the name it marks, in a parameter and in an
+  argument, as in `change visitors: List of Text` and `add_visitor(change visitors, "Ben")`.
+- A marked argument is one argument. In an expanded bracket it takes one line, with its
+  comma after it.
+
+`change` can also be a name. The parser decides, so a function named `change` is laid
+out as a call.
+
 ### Before and after
 
 In each pair, the first block is accepted input and the second is its canonical
@@ -416,6 +428,31 @@ use Student, find_student from "people.ngbl"
 
 Use total from "../shared/totals.ngbl".
 show total(1)
+```
+
+Marked parameters and arguments:
+
+```text
+function add (change  visitors:List of Text,name :Text) returns Integer
+set visitors to visitors adding name
+return length of visitors
+end
+var visitors=["Ana"]
+show add (
+change   visitors
+,"Ben")
+```
+
+```text
+function add(change visitors: List of Text, name: Text) returns Integer
+    set visitors to visitors adding name
+    return length of visitors
+end
+var visitors = ["Ana"]
+show add(
+    change visitors,
+    "Ben"
+)
 ```
 
 ## Meaning preservation
