@@ -220,6 +220,26 @@ states how.
 function named `try` or `fail` is laid out as a call, and the `otherwise` of a lookup
 or a `try` expression never changes the indentation.
 
+### Use lines
+
+[`use` lines](modules.md#use-lines) follow the rules above. This section states how.
+
+- `use Student, find_student from "people.ngbl"` stays on one line, with no space
+  before a comma and one space after it. The sentence form ends with `.` directly
+  after the path.
+- The order of the lines and names, and the text of each path, never change. The
+  formatter does not join two lines that use the same file.
+- Blank lines between `use` lines, and after the last one, follow the rules for blank
+  lines. The formatter does not add one.
+- `format` reads and rewrites only the file named on the command line. It does not
+  open used files, so a missing used file does not stop it. A path that a `use` line
+  can never accept, such as one without the `.ngbl` extension, is a parse error.
+- `check` reads each used file before the rest of the file that uses it. When both
+  have errors, `check` can report the used file while `format` reports its own file.
+
+`use`, `Use`, and `from` can also be names. The parser decides, so a function named
+`use` is laid out as a call.
+
 ### Before and after
 
 In each pair, the first block is accepted input and the second is its canonical
@@ -378,6 +398,24 @@ Try half(8) as result:
 Otherwise:
     Show 0.
 End.
+```
+
+`use` lines, in both forms:
+
+```text
+use   Student ,find_student  from "people.ngbl"
+
+
+
+Use total from "../shared/totals.ngbl" .
+show total (1)
+```
+
+```text
+use Student, find_student from "people.ngbl"
+
+Use total from "../shared/totals.ngbl".
+show total(1)
 ```
 
 ## Meaning preservation
@@ -657,6 +695,10 @@ stack notes in the [compiler architecture](../architecture/compiler.md).
 | `try half (7) otherwise(0-1)` | `try half(7) otherwise (0 - 1)` |
 | `try` blocks in both forms, unindented, with blank lines around `otherwise` | Both bodies one level in; `otherwise` at the level of `try`; no blank line beside it |
 | Functions named `try` and `fail`, bindings named `otherwise` and `fail` | Same tokens and program |
+| `use  Student ,find_student from "people.ngbl"`, and the sentence form with a space before `.` | `use Student, find_student from "people.ngbl"`; `.` directly after the path |
+| `format` on a file whose used file is missing or not canonical | The named file is formatted; no other file changes |
+| Functions named `use` and `from`, and those names listed in a `use` line | Same tokens and program |
+| `use` line split after a comma, or with a path to a `.txt` file | Unchanged; exit 1; same report as `check` |
 | Function named `Record`, field named `End`, binding named `read` | Same tokens and program |
 | Unknown record, missing field, or `argument 0` in JSON mode | The human message and position; `"fix":null`; exit 1 |
 | Binding or function named `if`, `from`, or `dictionary` | Same tokens and program |
