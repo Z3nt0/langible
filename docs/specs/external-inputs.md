@@ -1,8 +1,10 @@
 # External inputs
 
-Status: draft, awaiting approval, 2026-12-27. Nothing here is implemented. Each
-decision, D1 to D13, lists the recommended option first. The rules, messages,
-and acceptance cases describe the recommended options and change with them.
+Status: approved language contract, 2026-12-27. The creator approved the
+recommended option for every decision, D1 to D13, listed first below.
+`read` joins `let` and `var` as a declaration. The cutoff argument is required,
+names containing commas are rejected, `run` forwards words after the source
+path, and the statement uses the word `argument`.
 
 This contract extends the [first compiler contract](first-compiler.md) and the
 [dictionary contract](dictionaries.md). It lets a program read command-line
