@@ -1,9 +1,9 @@
 # Performance baseline
 
 This compares native Langible programs with handwritten Rust on the same work.
-In the recorded run, Langible kept up on plain arithmetic and came close on list
-searches. Function calls took about twice as long, list pipelines over four times
-as long, and dictionary updates over eleven times as long.
+In the latest run, Langible kept up on startup and plain arithmetic. List searches
+took about 1.7 times as long, dictionary updates about twice as long, list pipelines
+about 2.4 times as long, and recursive function calls about 2.8 times as long.
 
 ## Run it
 
@@ -17,7 +17,36 @@ stops if a Langible program and its Rust version print different output.
 ## Runtime
 
 Median milliseconds over 15 runs, with the fastest and slowest in parentheses.
-A ratio above 1 means Langible was slower.
+A ratio above 1 means Langible was slower. Langible and Rust runs alternate.
+
+Latest run, 2026-12-27, at commit `73df47b`, on an AMD Ryzen 5 5600H laptop on mains
+power. Two runs in a row gave ratios within about 0.2 of each other.
+
+| Workload | What it does | Langible | Rust | Ratio |
+| --- | --- | --- | --- | --- |
+| startup | Print one word | 16.8 (14.8-22.2) | 17.0 (15.3-22.2) | 0.99x |
+| arithmetic | Longest Collatz chain from 1 to 1,000,000 | 239.8 (200.4-351.1) | 258.4 (194.0-280.5) | 0.93x |
+| calls | Recursive Fibonacci of 40 | 1942.7 (1559.9-2270.9) | 709.3 (487.0-751.4) | 2.74x |
+| search | 5,000,000 binary searches of 1,000 integers | 274.3 (225.1-323.3) | 157.6 (117.3-240.4) | 1.74x |
+| pipeline | 200,000 passes that filter, add to, and sum 1,000 integers | 487.5 (345.5-725.3) | 207.6 (146.7-278.9) | 2.35x |
+| counting | 1,000,000 dictionary updates across 1,000 keys | 75.5 (63.5-87.6) | 35.2 (28.0-44.3) | 2.15x |
+
+Every time on this machine was slower than in the earlier run below; Rust's own
+calls workload took 709 ms instead of 369 ms. Counting and pipeline improved
+because dictionaries now index their keys and pipelines reserve their lists. Calls
+look worse than before, but alternating the same workload compiled by this commit
+and by `192380b`, before those changes, gave the same time within 1%, so the
+difference comes from the machine's state rather than from the compiler. That
+explanation was not verified further.
+
+A change between those commits had slowed arithmetic by about a third and search by
+about a fifth with no change in output. Runtime errors had started formatting their
+report where they were made. The [compiler architecture](../architecture/compiler.md#boundaries)
+describes the fix, after which both match `192380b` again.
+
+### Earlier baseline
+
+The first recorded run, before the dictionary and pipeline changes.
 
 | Workload | What it does | Langible | Rust | Ratio |
 | --- | --- | --- | --- | --- |
@@ -29,7 +58,7 @@ A ratio above 1 means Langible was slower.
 | counting | 1,000,000 dictionary updates across 1,000 keys | 382.3 (378.9-393.4) | 33.4 (32.1-38.0) | 11.45x |
 
 Every time includes starting the process, about 20 ms here. That hides part of
-the gap when the Rust program is short. Without startup, counting is closer to 28
+the gap when the Rust program is short. Without startup, counting was closer to 28
 times slower. An earlier run on the same machine gave ratios within about 5% of
 these.
 
@@ -75,6 +104,24 @@ only with each other.
 
 Median milliseconds over five builds, including `rustc` and linking. The Langible
 column leaves out parsing and checking the `.ngbl` source, which was not timed.
+
+Latest run, 2026-12-27, at commit `73df47b`:
+
+| Workload | Langible | Rust | Ratio |
+| --- | --- | --- | --- |
+| startup | 606.5 (590.4-668.7) | 362.4 (343.6-415.6) | 1.67x |
+| arithmetic | 629.7 (562.4-683.0) | 349.9 (325.3-372.9) | 1.80x |
+| calls | 601.7 (551.1-705.3) | 351.0 (326.3-403.1) | 1.71x |
+| search | 681.1 (557.7-731.1) | 394.0 (366.8-412.7) | 1.73x |
+| pipeline | 648.4 (634.2-655.3) | 394.8 (363.1-439.9) | 1.64x |
+| counting | 811.2 (789.7-831.8) | 777.1 (727.2-806.1) | 1.04x |
+
+Search and pipeline no longer stand out, because constant lists are copied from a
+slice. The other ratios are higher than in the earlier run below, which was on the
+same machine in a faster state; the [compile-time levers](#compile-time-levers)
+were measured against the compiler before them, not against Rust.
+
+Earlier run:
 
 | Workload | Langible | Rust | Ratio |
 | --- | --- | --- | --- |

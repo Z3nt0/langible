@@ -34,9 +34,10 @@ happening:
   Optional labels such as `end if` and `end for` are checked by the compiler.
 
 Readable doesn't have to mean slow. The compiler turns `.ngbl` source into Rust and
-uses `rustc` to build native executables. In the first
-[performance baseline](docs/development/performance.md), arithmetic kept up with
-handwritten Rust, while list pipelines and dictionaries were much slower. Whether Langible is
+uses `rustc` to build native executables. In the latest
+[performance baseline](docs/development/performance.md), startup and arithmetic kept
+up with handwritten Rust, while searches, dictionaries, pipelines, and recursive calls
+took between 1.7 and 2.8 times as long. Whether Langible is
 actually easier to read, review, and safely edit has not been tested with users yet.
 
 ## What it looks like

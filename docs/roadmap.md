@@ -71,9 +71,9 @@ without Rust or the C++ Build Tools is still untested; the preview guide has
 ## 3. Measure performance and assess platform support
 
 The [performance baseline](development/performance.md) compares six Langible
-programs with equivalent Rust on Windows x64. Arithmetic keeps up with Rust and
-list searches come close, while pipelines and dictionary updates are several times
-slower. Evaluate an additional platform
+programs with equivalent Rust on Windows x64. Startup and arithmetic keep up with
+Rust, while searches, dictionary updates, pipelines, and recursive calls take between
+1.7 and 2.8 times as long. Evaluate an additional platform
 with the native build and execution tests, then run the same baseline there before
 listing it as supported.
 
