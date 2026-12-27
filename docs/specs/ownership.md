@@ -10,8 +10,9 @@ resources are released. It starts from today's
 [list update](list-updates.md), and [dictionary](dictionaries.md) behavior, where
 every value acts as an independent copy.
 
-It assumes records, recoverable errors, and modules as drafted separately, and
-does not define them. See [assumptions](#assumptions-about-other-drafts).
+It builds on the contracts for [named records](records.md),
+[recoverable errors](recoverable-errors.md), and [modules](modules.md), and does
+not define them. See [relation to other contracts](#relation-to-other-contracts).
 
 ## In plain words
 
@@ -59,8 +60,9 @@ is a hypothesis to evaluate with them.
 
 ## Proposal
 
-The record declaration, construction, and field wordings below are placeholders
-for whatever the records contract selects.
+A resource is declared, made, read, and updated with the forms of the
+[records contract](records.md#proposal). The word `resource` before `record` is
+the only addition.
 
 ```text
 resource record Ticket
@@ -80,7 +82,7 @@ function redeem(give ticket: Ticket) returns Text
     return owner of ticket
 end function
 
-var ticket = make Ticket("Ana")
+var ticket = Ticket(owner: "Ana")
 show label(ticket)
 let renamed = rename(change ticket, "Ben")
 show redeem(give ticket)
@@ -108,7 +110,7 @@ This prints `2`, then `["Ana", "Ben"]`.
 A view gives a resource a second name for reading:
 
 ```text
-let ticket = make Ticket("Ana")
+let ticket = Ticket(owner: "Ana")
 let seen = look ticket
 show label(seen)
 let used = redeem(give ticket)
@@ -118,6 +120,7 @@ This is accepted, because `seen` is not used after `ticket` is given away.
 
 | Form | Where | Meaning |
 | --- | --- | --- |
+| `resource record Name` ... `end record` | Top level | Declare a record whose values are resources |
 | `name: Type` | Parameter | The function looks at the value |
 | `change name: Type` | Parameter | The function may change the caller's value |
 | `give name: Type` | Parameter | The function takes ownership of a resource |
@@ -129,10 +132,25 @@ This is accepted, because `seen` is not used after `ticket` is given away.
 | `release name` | Statement | Release a resource now |
 
 The [sentence forms](functions-and-control-flow.md#sentence-syntax) use the same
-words: `Function redeem(give ticket: Ticket) returns Text:`,
-`Let seen be look ticket.`, and `Release ticket.`
+words: `Resource record Ticket:` closed by `End.`,
+`Function redeem(give ticket: Ticket) returns Text:`, `Let seen be look ticket.`,
+and `Release ticket.`
 
 ## Rules
+
+### Resource records
+
+- `resource record Ticket` ... `end record` declares a record as the
+  [records contract](records.md#rules) defines it. Its values are resources, so
+  they move instead of being copied. A record declared without `resource` is a
+  plain record.
+- The records rules for names, fields, making, reading, changing a field, and
+  display apply unchanged. `Ticket(owner: "Ana")` makes a new resource.
+  `owner of ticket` and `show ticket` only look at it.
+- `set owner of ticket to name` changes one field in place. The resource keeps its
+  owner, and nothing is released.
+- Where the records contract copies a record or lets a list or dictionary hold
+  one, the rules below apply to resources instead.
 
 ### Which values copy and which move
 
@@ -140,7 +158,7 @@ words: `Function redeem(give ticket: Ticket) returns Text:`,
 | --- | --- |
 | `Integer`, `Boolean`, `Text` | Copied |
 | Lists and dictionaries | Copied as an independent snapshot |
-| Plain records (assumed) | Copied, field by field |
+| Plain records | Copied, field by field |
 | Resources | Moved. There is exactly one owner |
 
 - The compiler may move or share storage for a copied value when a program cannot
@@ -148,23 +166,27 @@ words: `Function redeem(give ticket: Ticket) returns Text:`,
 - A resource is moved by `give`, or by `return`, which needs no `give`. A new
   value, such as a construction or a function result, needs no `give` either.
 - A resource cannot be a list item, a dictionary value, or a field of any record.
-  A resource record's fields hold copied values only. Reading a field copies it,
-  so a field read never creates a borrow.
-- Resources cannot be compared with `is`.
+  `List of Ticket` and `Dictionary of Text to Ticket` are check errors.
+- A resource record's fields hold copied values only, as the
+  [field types](records.md#d6-field-types) already require. Reading a field copies
+  it, so a field read never creates a borrow.
+- Resources cannot be compared with `is`, like
+  [other records](records.md#d8-equality).
 
 ### Look and change
 
 - A parameter without a mark looks. It cannot be `set`, changed, or given away.
   This is today's parameter behavior.
-- A `change` parameter can be `set` and updated, and can be passed on with
-  `change`. The caller's value has the new content when the function returns.
+- A `change` parameter can be `set` and updated, including one field with
+  `set owner of ticket to name`, and can be passed on with `change`. The caller's
+  value has the new content when the function returns.
 - `change` accepts a list, dictionary, record, or resource held by a `var` name
   or by a `change` parameter. It takes a name, never another expression.
 - The argument mark must match the parameter mark.
 - In one expression, a name written with `change` or `give` cannot appear a
   second time. An expression here means a whole initializer, `set` value,
   `show` value, condition, `return` value, loop source, or repeat count. The name
-  on the left of `set` is not part of the expression.
+  on the left of `set`, including one after `of`, is not part of the expression.
 - Collection stages cannot use `change` or `give`, so stages keep having no
   effect outside their own values.
 - A `for each` loop over a list or dictionary keeps its snapshot, even when the
@@ -344,6 +366,8 @@ The language contracts change in these ways:
 | [Dictionaries](dictionaries.md#updates): `set` is the only way to change a binding | A call with `change name` can also change it |
 | [Functions](functions-and-control-flow.md#value-functions): calls from collection stages add no external change | Holds only because stages reject `change` and `give` |
 | [Language syntax](language-syntax.md#selected-declarations-and-updates): ownership and mutation need further decisions | This contract supplies them |
+| [Records](records.md#changing): only a `var` record can have a field changed | A record held by a `change` parameter can too |
+| [Records](records.md#values-and-types): passing a record to a function never lets a change reach another binding | A `change` argument does |
 | Every type is copied | Resource types are not. They are new, so no program is affected |
 
 `change`, `give`, `look`, `release`, and `resource` are contextual, so bindings
@@ -353,8 +377,12 @@ and functions with these names keep working:
   then `,` or `)`. `f(change)`, `f(change - 1)`, and `f(give(x))` keep their
   meaning.
 - In a parameter, they are marks only when followed by a name and then `:`.
+- A statement declares a resource record only when its first words are
+  `resource record` or `Resource record`.
 - `give name` and `look name` are also read as a whole declaration or `set`
-  value, and `release name` as a whole statement. All three are errors today.
+  value, and `release name` as a whole statement.
+
+All of these forms are errors today.
 
 A later contract that lets records or collections hold resources would need
 rules for moving part of a value. None are assumed here.
@@ -426,6 +454,8 @@ column of the earlier operation. Diagnostics follow the existing
 | Give `ticket` away, `set` it, then `label(ticket)` | Prints the new owner |
 | `rename(change ticket, "Ben")`, then `label(ticket)` | `Ben` |
 | `add_visitor(change visitors, "Ben")` on `["Ana"]`, then `show visitors` | `["Ana", "Ben"]` |
+| `show ticket`, then `label(ticket)` | `Ticket(owner: "Ana")`, then `Ana` |
+| `set owner of ticket to "Ben"`, then `label(ticket)` | `Ben` |
 | Copy `visitors`, change the copy through `change`, `show` the original | Original unchanged |
 | `for each name in visitors` whose body passes `change visitors` | The loop sees the snapshot |
 | `let seen = look ticket` / `label(seen)` / `redeem(give ticket)` | Accepted |
@@ -473,11 +503,11 @@ column of the earlier operation. Diagnostics follow the existing
 | --- | --- |
 | `let seen = look ticket` / `show redeem(give ticket)` / `show label(seen)` | `cannot give away 'ticket' while 'seen' is looking at it; use 'seen' for the last time before this line` |
 | `let seen = look ticket` / `release ticket` / `show label(seen)` | `cannot release 'ticket' while 'seen' is looking at it; use 'seen' for the last time before this line` |
-| `let seen = look ticket` / `set ticket to make Ticket("Cai")` / `show label(seen)` | `cannot replace 'ticket' while 'seen' is looking at it; use 'seen' for the last time before this line` |
+| `let seen = look ticket` / `set ticket to Ticket(owner: "Cai")` / `show label(seen)` | `cannot replace 'ticket' while 'seen' is looking at it; use 'seen' for the last time before this line` |
 | A function makes `ticket`, then `let seen = look ticket` / `return seen` | `cannot return 'seen'; it only looks at 'ticket', which is released when this function ends, so return 'ticket' instead` |
 | A function with `ticket: Ticket` does `let seen = look ticket` / `return seen` | `cannot return 'seen'; it only looks at 'ticket', so declare the parameter as 'give ticket: Ticket' and return 'ticket'` |
 | A function with `ticket: Ticket` does `return ticket` | `cannot return 'ticket'; it was only lent to this function, so declare the parameter as 'give ticket: Ticket'` |
-| `let seen = look make Ticket("Ana")` | `'look' needs the name of a resource; store the value with 'let' first` |
+| `let seen = look Ticket(owner: "Ana")` | `'look' needs the name of a resource; store the value with 'let' first` |
 
 ### Release
 
@@ -493,16 +523,16 @@ release prints nothing (D2). Runtime cases also check output and exit status.
 | `release name` | Released there and not again at `end` |
 | Division by zero two calls deep with resources at each level | Releases innermost first, then the usual runtime error and exit one |
 
-## Assumptions about other drafts
+## Relation to other contracts
 
-- **Records**, as drafted separately, have named fields and are copied like other
-  values. A resource record is a record declared with `resource`. If the records
-  contract chooses other wording, only the placeholders here change.
-- **Recoverable errors**, as drafted separately, leave a block like `return`
+- **[Records](records.md)** have named fields and are copied like other values. A
+  resource record is a record declared with `resource`, under the rules in
+  [resource records](#resource-records).
+- **[Recoverable errors](recoverable-errors.md)** leave a block like `return`
   does, so the same release rules apply. Changes already made through `change`
   stay, which becomes visible once a program can continue after a failure.
-- **Modules**, as drafted separately, treat parameter marks as part of an
-  exported function's signature.
+- **[Modules](modules.md)** treat parameter marks as part of an exported
+  function's signature. A `use` line can list a resource record like any record.
 
 ## Out of scope
 
