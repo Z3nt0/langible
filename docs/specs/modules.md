@@ -138,7 +138,9 @@ a **used file**.
 ### Used files hold declarations
 
 - A used file contains only `use` lines, records, and functions, under D5. Any other
-  top-level statement is a check error at that statement.
+  top-level statement is a check error at that statement. This includes `read` from
+  the [external inputs contract](external-inputs.md), so every input of a program is
+  in its start file.
 - Because bindings are not shared, share a constant as a function without
   parameters: `function pass_mark() returns Integer`.
 - A file of declarations is a complete program. `langible check people.ngbl` checks
