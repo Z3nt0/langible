@@ -107,7 +107,7 @@ constructs that contain it:
 
 | Construct | Contains the lines after | and before |
 | --- | --- | --- |
-| `function`, `if`, `while`, `repeat`, `for each`, in either form | the header | the closing `end` or `End.` |
+| `function`, `record`, `if`, `while`, `repeat`, `for each`, in each form it has | the header | the closing `end` or `End.` |
 | `from item in source` | the header | its `end` |
 | `From names:` | the header | its `End.` |
 | Multiline `dictionary` | the `dictionary` line | its `end` |
@@ -121,11 +121,11 @@ not part of the block's body; only its expanded brackets indent it.
 ### Line breaks inside brackets
 
 A `(` or `[` is **expanded** when the author put a line break immediately after
-it. Otherwise it is **inline**. This applies to lists, call arguments, and
-grouping parentheses, each pair on its own.
+it. Otherwise it is **inline**. This applies to lists, call arguments, the values
+of a new record, and grouping parentheses, each pair on its own.
 
-- Expanded: the opening bracket ends its line, each item or argument starts a
-  new line with its comma after it, and the closing bracket starts a new line.
+- Expanded: the opening bracket ends its line, each item, argument, or labelled
+  value starts a new line with its comma after it, and the closing bracket starts a new line.
   Text that follows the closing bracket stays on that line.
 - Inline: no line break after the opening bracket, around its commas, or before
   its closing bracket.
@@ -161,6 +161,7 @@ Tokens on one line are separated by one space, with these exceptions:
 | After `(` or `[` | no space | `(10 + 2)` |
 | Before `)`, `]`, `,`, `:`, or `.` | no space | `[1, 2]`, `End.` |
 | Between a function name and `(`, in a declaration or call | no space | `grade(score)` |
+| Between a record name and `(`, when making a record | no space | `Student(name: "Ana")` |
 | Between `quotient` or `remainder` and `(` | no space | `quotient(7, 2)` |
 | After a `-` that negates one value | no space | `-7`, `a - -1` |
 
@@ -172,6 +173,30 @@ has, because a name such as `if` can also name a function.
 So `+`, binary `-`, `*`, `<`, `<=`, `>`, `>=`, `=`, `to`, `as`, `is`, and every
 other word operator have one space on each side. Nothing is padded to align
 columns, including `to` in dictionaries.
+
+### Records and read statements
+
+[Records](records.md) and [read statements](external-inputs.md) follow the rules
+above. This section states how.
+
+- In a `record` declaration, each field is on its own line, one level in, in both
+  the compact and the sentence form. The field lines follow the rules for blank
+  lines, and their types are not aligned.
+- `Name(field: value, field: value)` is one bracket pair. A line break right after
+  `(` selects the expanded layout, with one labelled value on each line. Otherwise
+  the pair is inline and its line breaks are removed. The formatter keeps the
+  order of the fields.
+- A label's `:` has no space before it and one space after it, as in a parameter.
+- `score of ana`, `set score of ana to 95`, and types such as `List of Student` have
+  one space between words. A `(` after `of` is a grouping parenthesis, as in
+  `score of (best(students))`.
+- A `read` statement stays on one line, except where its file path holds an expanded
+  bracket or a multiline construct. The sentence form ends with `.` directly after
+  the type.
+
+`record`, `Record`, `read`, `Read`, `of`, `argument`, and `file` can also be names.
+The parser decides, so a function named `Record` is laid out as a call, and a field
+named `End` does not close its record.
 
 ### Before and after
 
@@ -249,6 +274,41 @@ let roads = [
 ]
 ```
 
+Records and `read` statements, with an inline and an expanded record:
+
+```text
+record Student
+name :Text
+
+
+marks: List of  Integer
+  end record
+Read title from argument 1 as Text .
+let ana=Student (name : title,
+  marks: [91])
+var ben = Student(
+name:"Ben", marks: [
+72 ])
+set name  of ben to name of(ana)
+```
+
+```text
+record Student
+    name: Text
+
+    marks: List of Integer
+end record
+Read title from argument 1 as Text.
+let ana = Student(name: title, marks: [91])
+var ben = Student(
+    name: "Ben",
+    marks: [
+        72
+    ]
+)
+set name of ben to name of (ana)
+```
+
 ## Meaning preservation
 
 For every file `x` that parses, with `y = format(x)`:
@@ -311,6 +371,9 @@ The line `show 1 == 1` in `report.ngbl`, wrapped here for reading:
 All listed fields are always present, in the order shown. A later compiler may
 add fields without changing `version`, so consumers ignore fields they do not
 know. Removing a field or changing its meaning changes `version`.
+
+Errors in records and `read` statements use the same schema, with `"fix":null`. A
+failed read happens when the program runs, so `check` does not report it.
 
 The compiler stops at the first error, so `diagnostics` holds at most one item
 today. It is an array so that reporting more errors does not change the schema.
@@ -514,6 +577,13 @@ stack notes in the [compiler architecture](../architecture/compiler.md).
 | `[1, 2,]` inline | Trailing comma kept |
 | Multiline and inline dictionaries | Each stays in its form |
 | Nested `from`, `dictionary`, and blocks of both forms | Levels follow the indentation table |
+| `record` in both forms with its fields unindented | Fields one level in; `end record` and `End.` at the record's level |
+| `Student (name:"Ana" ,score : 91)` | `Student(name: "Ana", score: 91)` |
+| Record values split over lines, with and without a line break after `(` | One labelled value per line; one line |
+| `score of(best (students))`, `set score  of ana to 95` | `score of (best(students))`, `set score of ana to 95` |
+| `read` from an argument and from a file, in both forms | One line; `.` directly after the type in the sentence form |
+| Function named `Record`, field named `End`, binding named `read` | Same tokens and program |
+| Unknown record, missing field, or `argument 0` in JSON mode | The human message and position; `"fix":null`; exit 1 |
 | Binding or function named `if`, `from`, or `dictionary` | Same tokens and program |
 | File with a type error | Formatted; `check` reports the same message |
 | File with a parse error, including `# note` | Unchanged; exit 1; same report as `check` |
