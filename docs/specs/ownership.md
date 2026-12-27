@@ -392,6 +392,79 @@ not new decisions.
 - `set` on a parameter without a mark keeps its current message.
 - The path of a `read ... from file` statement is a whole expression.
 
+### Clarification: resources
+
+These points were settled before resource records were implemented. They are
+clarifications, not new decisions.
+
+Where resources can be:
+
+- A function cannot fail with a resource record, and neither can a top-level
+  `fail with`. The errors are
+  `a function cannot fail with a Ticket; a failure is copied, so use a plain record`,
+  at the record name, and
+  `cannot fail with a Ticket; a failure is copied, so use a plain record`, at the
+  value.
+- A dictionary follows the list rule:
+  `a dictionary cannot hold a Ticket; keep each Ticket in its own name`. An error
+  about a type such as `List of Ticket` points at the record name.
+- A `try` fallback cannot be the bare name of a resource, because a fallback has no
+  place for `give`. The error is
+  `a fallback cannot hand over 'ticket'; use a 'try' block instead`.
+
+Marks and names:
+
+- A `give` parameter behaves as `let` in the body. It can be given away, looked at,
+  released, and returned, but not changed or `set`.
+- `give` followed by a value other than a name is
+  `'give' needs the name of a resource; a new value needs no 'give'`.
+- When a call uses the other mark, the error names the mark that the parameter
+  needs: `'redeem' takes ownership of 'ticket'; write 'give ticket'` or
+  `'rename' changes 'ticket'; write 'change ticket'`, at the mark.
+- `give` on a parameter that is not a resource is the same error as on an argument,
+  at the mark in the declaration.
+- `set` cannot store a view:
+  `a view cannot be stored with 'set'; declare it with 'let'`. The error for
+  `var seen = look ticket` points at `seen`.
+- A view that is changed, or updated with `set`, is
+  `cannot change 'seen'; it only looks at 'ticket', so change 'ticket' instead`. A
+  view passed without a mark to a `change` or `give` parameter gets the error for
+  changing it or giving it away. A bare `let other = seen` is
+  `cannot copy 'seen'; it only looks at 'ticket', so write 'look seen'`.
+- In these errors, the owner of a view of a view is the resource itself.
+- `release` on a value that is not a resource is
+  `'release' is only for resources; a text list is copied, so remove this line`. On
+  a view it is
+  `cannot release 'seen'; it only looks at 'ticket', so write 'release ticket'`, and
+  on a lent name it is
+  `cannot release 'ticket'; it was only lent to this function, so declare the parameter as 'give ticket: Ticket'`.
+- `release` starts a statement only when a word follows it.
+
+Following values through a program:
+
+- `release` has the same path rules as `give`, with `may have been released` and
+  `is released inside a loop` in the messages.
+- The error for a loop points at the name that was given away or released. It is
+  reported on every path that starts another round, even when no round uses the
+  name again.
+- A view that is read in a line, or in the first line of a block, lasts until that
+  whole line has finished. `rename(change ticket, label(seen))` is therefore an
+  error, as is replacing `ticket` in a line that reads `seen`.
+- These checks run after every other check of the same file. If a file has several
+  such errors, the first one in the file is reported. Code that no path reaches is
+  not checked.
+
+Release:
+
+- A resource that is given to a call belongs to that call from the moment the call
+  starts. If a later argument of the same call stops the program, the resource is
+  released first, before the resources that have names.
+- For a resource without a name, the expression that made it is the whole expression,
+  in the sense of [look and change](#look-and-change). A part that has its own end
+  releases it at that end: the right side of `and` and `or`, a fallback, a
+  dictionary entry, the two sides of a dictionary update, and the source and stages
+  of a `from` block.
+
 ## Migration
 
 No existing valid program changes meaning or becomes an error. `let copy = scores`
