@@ -249,8 +249,14 @@ or a `try` expression never changes the indentation.
 - A marked argument is one argument. In an expanded bracket it takes one line, with its
   comma after it.
 
-`change` can also be a name. The parser decides, so a function named `change` is laid
-out as a call.
+- `give` and `look` follow the same rule, also as a whole declaration or `set` value,
+  as in `let other = give ticket` and `Let seen be look ticket.`
+- `resource record` is laid out as a `record` declaration, with one space between the
+  two words. It closes with `end record`, or with `End.` in the sentence form.
+- `release name` is one line. In the sentence form, `.` follows the name directly.
+
+`change`, `give`, `look`, `release`, and `resource` can also be names. The parser
+decides, so a function named `change` is laid out as a call.
 
 ### Before and after
 
@@ -736,6 +742,8 @@ stack notes in the [compiler architecture](../architecture/compiler.md).
 | `format` on a file whose used file is missing or not canonical | The named file is formatted; no other file changes |
 | Functions named `use` and `from`, and those names listed in a `use` line | Same tokens and program |
 | `use` line split after a comma, or with a path to a `.txt` file | Unchanged; exit 1; same report as `check` |
+| `resource  record` in both forms, `give  ticket`, `look  ticket`, `Release ticket .` | Laid out as a record; one space after each mark; `.` directly after the name |
+| Functions named `give` and `look`, bindings named `release` and `resource` | Same tokens and program |
 | Function named `Record`, field named `End`, binding named `read` | Same tokens and program |
 | Unknown record, missing field, or `argument 0` in JSON mode | The human message and position; `"fix":null`; exit 1 |
 | Binding or function named `if`, `from`, or `dictionary` | Same tokens and program |

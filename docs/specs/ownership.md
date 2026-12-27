@@ -462,8 +462,8 @@ Release:
 - For a resource without a name, the expression that made it is the whole expression,
   in the sense of [look and change](#look-and-change). A part that has its own end
   releases it at that end: the right side of `and` and `or`, a fallback, a
-  dictionary entry, the two sides of a dictionary update, and the source and stages
-  of a `from` block.
+  dictionary entry, each side of `adding`, `changing`, and `removing`, and the source
+  and stages of a `from` block.
 
 ## Migration
 

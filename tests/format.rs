@@ -117,6 +117,14 @@ const OWNERSHIP: &[(&str, &str)] = &[
         "function change (change:Integer) returns Integer\nreturn change (change-1)\nend\nshow f(change ,change - 1,change -1,change (2),change change , - change)\nshow try f (change visitors) otherwise(1)\n",
         "function change(change: Integer) returns Integer\n    return change(change - 1)\nend\nshow f(change, change - 1, change - 1, change(2), change change, -change)\nshow try f(change visitors) otherwise (1)\n",
     ),
+    (
+        "resource  record Ticket\nowner:Text\nend   record\nResource record Seat :\nrow:Integer\nEnd .\nfunction redeem (give  ticket:Ticket) returns Text\nlet other=give   ticket\nlet seen =look other\nlet name=owner  of seen\nrelease   other\nreturn name\nend\nvar ticket=Ticket (owner:\"Ana\")\nLet seen be look  ticket .\nset ticket to give  ticket\nshow redeem(\ngive  ticket )\nSet ticket to Ticket(owner : \"Ben\") .\nRelease  ticket .\n",
+        "resource record Ticket\n    owner: Text\nend record\nResource record Seat:\n    row: Integer\nEnd.\nfunction redeem(give ticket: Ticket) returns Text\n    let other = give ticket\n    let seen = look other\n    let name = owner of seen\n    release other\n    return name\nend\nvar ticket = Ticket(owner: \"Ana\")\nLet seen be look ticket.\nset ticket to give ticket\nshow redeem(\n    give ticket\n)\nSet ticket to Ticket(owner: \"Ben\").\nRelease ticket.\n",
+    ),
+    (
+        "function give (look:Integer) returns Integer\nreturn give (look-1)\nend\nlet release=give (1)\nlet resource = look -1\nlet other=give\nset other to look\n",
+        "function give(look: Integer) returns Integer\n    return give(look - 1)\nend\nlet release = give(1)\nlet resource = look - 1\nlet other = give\nset other to look\n",
+    ),
 ];
 
 fn assert_formats(cases: &[(&str, &str)]) {
