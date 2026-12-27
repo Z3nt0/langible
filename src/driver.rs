@@ -231,14 +231,7 @@ pub fn build(program: &CompiledProgram, output: &Path) -> Result<(), DriverError
     })
 }
 
-pub fn run(program: &CompiledProgram) -> Result<i32, DriverError> {
-    run_with_args(program, &[])
-}
-
-pub fn run_with_args(
-    program: &CompiledProgram,
-    arguments: &[OsString],
-) -> Result<i32, DriverError> {
+pub fn run(program: &CompiledProgram, arguments: &[OsString]) -> Result<i32, DriverError> {
     with_workspace(&std::env::temp_dir(), |directory| {
         let executable = native_compile(program, directory)?;
         let status = Command::new(&executable)

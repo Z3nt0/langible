@@ -157,8 +157,7 @@ fn execute(command: Command) -> Result<i32, CliError> {
             driver::build(&read_program(&source)?, &output).map_err(CliError::Driver)?
         }
         Command::Run { source, arguments } => {
-            return driver::run_with_args(&read_program(&source)?, &arguments)
-                .map_err(CliError::Driver);
+            return driver::run(&read_program(&source)?, &arguments).map_err(CliError::Driver);
         }
     }
     Ok(0)
