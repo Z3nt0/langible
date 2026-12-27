@@ -230,12 +230,43 @@ including indirect calls.
 
 ## Nesting limits
 
-Blocks and expressions share one budget of 128 nesting levels. A statement's
-expressions start at the nesting depth of their enclosing blocks, so a deeply
-nested block leaves less room for nested expressions. Exceeding the budget is a
-source-positioned check error, never a compiler crash. The CLI runs the compiler
-on a thread with a 16 MiB stack, sized from measured needs at the limit; see the
-[compiler architecture](../architecture/compiler.md).
+Two separate limits, each of 128 levels, bound nesting. Exceeding either is a
+source-positioned check error, never a compiler crash.
+
+**Nesting budget.** Blocks and the nested parts of expressions share one budget.
+
+- Each enclosing block uses one level, including a function body. A block header
+  belongs to the level outside its block.
+- A statement's expression starts at the level of its enclosing blocks. Each
+  nested part starts one level deeper than the expression that holds it: a
+  parenthesized expression, the right side of an operator, the operand of `-` or
+  `not`, a call argument, a list item, a dictionary key or value, a part of a
+  lookup, list read, or collection update, and a pipeline source or stage.
+- An expression must start below level 128. A statement can therefore sit inside
+  at most 127 blocks. A 128th nested block is accepted only when it is empty, and
+  a 129th is rejected at its header.
+
+**Expression depth.** This limit applies to each finished expression and does not
+count enclosing blocks.
+
+- A literal, a name, an empty collection, or a call without arguments has depth
+  one. Every other expression is one level deeper than its deepest part. The depth
+  can be at most 128.
+- Parentheses add no depth here, but they do use the nesting budget.
+- A chain such as `1 + 1 + 1` gains one level per operator, because each operator
+  holds everything to its left. A sum of 128 literals is accepted and a sum of
+  129 is rejected. The chain uses only one level of the nesting budget, because
+  each right side starts one level below the whole expression.
+
+For example, inside 120 nested blocks, a literal can have seven pairs of
+parentheses but not eight, while a flat sum of 128 literals is still accepted.
+
+Specification correction, 2026-12-27: this section first described a single
+shared budget. The compiler has also applied the expression depth limit, separately
+from blocks. The text now states both. The compiler's behavior is unchanged.
+
+The CLI runs the compiler on a thread with a 16 MiB stack, sized from measured
+needs at the limit; see the [compiler architecture](../architecture/compiler.md).
 
 ## Acceptance criteria
 

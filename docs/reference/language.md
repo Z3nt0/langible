@@ -148,9 +148,10 @@ Each block header is followed by a newline. Compact blocks close with bare
 `end for`, `end function`, `end from`, or `end dictionary`. Sentence blocks
 close with `End.`. Each closing closes the innermost block and follows its
 opener's style. `else if` is on one line and shares a closing with the opening
-`if`. An `if` on the line after `else` opens a separate nested block. The
-parser caps block nesting and expression nesting at 128 levels. Enclosing
-blocks consume part of the parser's expression recursion budget.
+`if`. An `if` on the line after `else` opens a separate nested block. Blocks
+and the nested parts of expressions share a budget of 128 levels. A separate
+limit caps the depth of each expression at 128, regardless of enclosing blocks.
+[Nesting limits](../specs/functions-and-control-flow.md#nesting-limits).
 
 Branches after the first matching condition are skipped. Changes to a loop's
 source binding leave its `for each` snapshot intact. An empty collection causes
@@ -435,9 +436,3 @@ Invalid arguments exit 2. Source diagnostics have the format
   `expected dictionary, found boolean` instead.
   [Plain wording](../specs/plain-wording.md#rules),
   [dictionary expression rules](../specs/dictionaries.md#expression-and-name-rules).
-- The functions contract describes one shared 128-level nesting budget.
-  The parser shares its recursion budget with enclosing blocks, and checks
-  expression tree depth separately. For example, 120 nested `if` blocks around
-  a flat sum of 20 terms pass `check`. Eight nested parentheses around one
-  literal in the same position exceed the parser's recursion budget.
-  [Nesting limits](../specs/functions-and-control-flow.md#nesting-limits).
