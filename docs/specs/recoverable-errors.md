@@ -159,6 +159,8 @@ runtime error at 14:6: unhandled failure: MissingName(name: "Zed")
   limit still stop the program. `try` does not handle them, under D9.
 - That holds inside a function that declares a failure, and while evaluating the
   arguments of a `try` call.
+- A failed `read` under the [external inputs contract](external-inputs.md) also
+  stops the program. See [future input failures](#future-input-failures).
 - A program that needs to recover checks first, then fails explicitly, as
   `score_for` does with `has key`.
 
@@ -436,12 +438,26 @@ stand-in results; changing one to a recoverable error is a separate edit.
 No performance claim is made. Measure the function-call workload in the
 [performance baseline](../development/performance.md) before and after.
 
-## Relation to external inputs
+## Future: input failures
 
-A later contract for command-line arguments, files, or typed text can report its
-failures with this mechanism: the input function declares `or fails with` a record
-that describes the problem, and callers use `try`. That contract decides the
-record's name and fields.
+This note is not part of the approved rules. Under
+[external inputs D7](external-inputs.md#d7-what-a-failure-does), a failed `read`
+stops the program, and `try` does not handle it. A later contract could let a
+program handle a failed `read` in these terms:
+
+- The failure is one record, as [D7](#d7-failure-types-per-function) requires. Its
+  fields could hold the reason, the path or argument position, the line number,
+  and the rejected text.
+- Handling is something a program asks for. A `read` without a handler keeps its
+  current messages, not the `unhandled failure` form of
+  [D8](#d8-failures-nobody-handles), so existing programs behave the same.
+- The argument count is checked before the first statement, so no handler can
+  cover it.
+
+`read` is a statement, not a call, and `try` accepts only calls. That contract
+would therefore need to choose the handler's wording, where the name being read is
+visible, and the record's name and fields. The external inputs contract
+[plans for this](external-inputs.md#later-migration) without choosing a syntax.
 
 ## Out of scope
 
