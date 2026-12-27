@@ -250,6 +250,11 @@ a separate `rustc --emit=obj` invocation. The link estimate subtracts the object
 median from the native build median, so it includes staging and can be negative
 under load. Neither mode sets a timing threshold.
 
+For changes to list literals, compare the search and pipeline workloads with
+the previous compiler. Large literals must preserve order, duplicates, signed
+bounds, text escaping, and independent snapshots. A computed item must still
+fail at its original source position before any later failing item.
+
 ## Structural checks
 
 - Verify all relative Markdown links resolve to tracked documents.

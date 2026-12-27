@@ -90,6 +90,18 @@ the run before this one.
 
 Search and pipeline, the slowest to compile, each contain a list of 1,000 numbers.
 
+### Compile-time levers
+
+Run `cargo bench --locked --offline --bench runtime -- --compile` to measure
+all workloads and examples. See the [measurement notes](testing.md#performance)
+for the limits of the link estimate.
+
+The generator now copies constant list data from a slice into an owned vector.
+In alternating Windows GNU builds, this halved the processor time that `rustc`
+and the linker spend on the two programs with 1,000-item lists.
+Lists with computed items retain their original evaluation order. The compiler
+still builds each program with `opt-level=2` and the platform's default linker.
+
 ## How the comparison works
 
 - Programs are in [`benches/workloads`](../../benches/workloads), one `.ngbl` and

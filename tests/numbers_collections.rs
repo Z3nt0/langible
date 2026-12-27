@@ -79,6 +79,28 @@ fn compares_integers_and_preserves_boolean_binding_types() {
 }
 
 #[test]
+fn large_literals_preserve_snapshots_and_computed_item_errors() {
+    let items = "7, ".repeat(1_000);
+    let source = format!(
+        "var values = [-9223372036854775808, {items}9223372036854775807]\n\
+         let saved = values\n\
+         set values to values removing first item\n\
+         show first item in saved\n\
+         show length of values\n\
+         show first item in values\n\
+         show last item in values\n\
+         show [quotient(1, 0), {items}9223372036854775807 + 1]"
+    );
+    let output = run(&source);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        output.stdout,
+        b"-9223372036854775808\n1001\n7\n9223372036854775807\n"
+    );
+    assert_eq!(output.stderr, b"runtime error at 8:7: division by zero\n");
+}
+
+#[test]
 fn filters_transforms_preserves_duplicates_and_handles_no_matches() {
     assert_output(
         "let scores = [72, 91, 84]\nlet adjusted = from score in scores\n keep where score >= 80\n transform each score + 5\nend\nshow adjusted\nshow scores\nlet repeated = from value in [84, 84, 72]\n keep where value >= 80\n transform each value + 5\nend\nshow repeated\nlet empty = from value in [72, 79]\n keep where value >= 80\nend\nshow empty\n",

@@ -51,6 +51,18 @@ fn shows_a_text_list_with_quoted_items() {
 }
 
 #[test]
+fn large_text_literals_preserve_escapes_and_order() {
+    let items = r#""a\tb", "#.repeat(1_000);
+    run(
+        &format!(
+            "let names = [{items}\"café\"]\nshow length of names\nshow first item in names\nshow last item in names"
+        ),
+        "1001\na\tb\ncafé\n",
+        "",
+    );
+}
+
+#[test]
 fn shows_text_items_with_their_source_escapes() {
     run(
         r#"show ["say \"hi\"", "a\\b", "x\ty", "line\n"]"#,

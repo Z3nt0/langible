@@ -47,6 +47,13 @@ is converted from a one-based integer to a checked slice index. Updating a `var`
 changes its binding without changing another binding's snapshot. General mutable
 values and ownership remain future work.
 
+A nonempty list containing only integer or text literals copies a constant
+slice into a fresh vector. This lets Rust compile a large literal as data
+while preserving an independent list on every evaluation. If any item needs
+evaluation, the generator keeps the entire list in expression order using
+`vec!` so checked operations can report the first error at its source position.
+Empty lists keep their explicit element type.
+
 [Dictionaries](../specs/dictionaries.md) store typed key-value pairs in insertion
 order in a vector. A [hash map](https://doc.rust-lang.org/std/collections/struct.HashMap.html)
 maps each key to its vector position for expected constant-time searches. Adding

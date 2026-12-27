@@ -404,7 +404,19 @@ fn list_literal(kind: Type, items: &[TypedExpression]) -> String {
     for item in items {
         values.push(expression(item));
     }
-    format!("vec![{}]", values.join(", "))
+    list_source(items, &values.join(", "))
+}
+
+#[inline(never)]
+fn list_source(items: &[TypedExpression], values: &str) -> String {
+    if items
+        .iter()
+        .all(|item| matches!(item.value, Value::Integer(_) | Value::Text(_)))
+    {
+        format!("const {{ &[{values}] }}.to_vec()")
+    } else {
+        format!("vec![{values}]")
+    }
 }
 
 #[inline(never)]
