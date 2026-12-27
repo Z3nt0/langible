@@ -904,7 +904,6 @@ impl Validator {
         for (index, item) in items.into_iter().enumerate() {
             let value = self.expression(item)?;
             if index == 0 {
-                self.require_placeable(&value, Place::List)?;
                 item_type = match value.kind {
                     Type::Text => ItemType::Text,
                     Type::Record(id) => ItemType::Record(id),
@@ -913,10 +912,16 @@ impl Validator {
                     }
                 };
             }
-            self.require_type(&value, item_type.kind())?;
+            self.require_item(&value, item_type)?;
             values.push(value);
         }
         Ok((Value::List(values), Type::List(item_type)))
+    }
+
+    #[inline(never)]
+    fn require_item(&self, value: &TypedExpression, item: ItemType) -> Result<(), Diagnostic> {
+        self.require_type(value, item.kind())?;
+        self.require_placeable(value, Place::List)
     }
 
     #[inline(never)]
@@ -1042,8 +1047,8 @@ impl Validator {
                 operation,
             } => self.dictionary_update(source, key, operation),
             ExpressionKind::Name(name) => self.binding_read(name),
-            ExpressionKind::Marked(mark, _) => Err(mark.needs_name(position)),
-            ExpressionKind::Look(_) => Err(look_needs_name(position)),
+            ExpressionKind::Marked(mark, _) => misplaced_mark(Some(mark), position),
+            ExpressionKind::Look(_) => misplaced_mark(None, position),
             ExpressionKind::List(items) => self.list(items),
             ExpressionKind::ListLength(source) => self.length(source, position),
             ExpressionKind::ListItem { index, source } => self.list_item(index, source),
@@ -1153,18 +1158,30 @@ impl Validator {
     ) -> Result<Vec<TypedExpression>, Diagnostic> {
         let mut values = Vec::with_capacity(arguments.len());
         for (argument, parameter) in arguments.into_iter().zip(parameters) {
-            values.push(match argument.kind {
-                ExpressionKind::Marked(mark, name) => {
-                    self.marked_argument(function, mark, argument.position, name, parameter)?
-                }
-                _ => {
-                    let value = self.expression(argument)?;
-                    self.require_unmarked(function, &value, parameter)?;
-                    value
-                }
-            });
+            self.call_argument(function, argument, parameter, &mut values)?;
         }
         Ok(values)
+    }
+
+    #[inline(never)]
+    fn call_argument(
+        &mut self,
+        function: &Name,
+        argument: Expression,
+        parameter: ParameterType,
+        values: &mut Vec<TypedExpression>,
+    ) -> Result<(), Diagnostic> {
+        if let ExpressionKind::Marked(mark, name) = argument.kind {
+            return self.marked_argument(
+                function,
+                (mark, argument.position),
+                name,
+                parameter,
+                values,
+            );
+        }
+        let value = self.expression(argument)?;
+        self.unmarked_argument(function, value, parameter, values)
     }
 
     #[inline(never)]
@@ -1184,17 +1201,12 @@ impl Validator {
         } = *attempt;
         let signature = self.fallible_signature(&function, arguments.len(), position)?;
         let arguments = self.call_arguments(&function, arguments, signature.parameters)?;
-        let handler = match handler {
-            Handler::Fallback(fallback) => {
-                let fallback = self.checked_operand(fallback, signature.result)?;
-                self.require_new_fallback(&fallback)?;
-                TypedHandler::Fallback(fallback)
-            }
-            Handler::PassOn(passed) => {
-                self.require_same_failure(&function, signature.failure, passed)?;
-                TypedHandler::PassOn(self.failure_exit(position))
-            }
-        };
+        let handler = self.handler(
+            &function,
+            handler,
+            (signature.result, signature.failure),
+            position,
+        )?;
         let call = TypedCall {
             function: signature.callee,
             arguments,
@@ -1204,6 +1216,27 @@ impl Validator {
             Value::Try(Box::new(TypedTry { call, handler })),
             signature.result,
         ))
+    }
+
+    #[inline(never)]
+    fn handler(
+        &mut self,
+        function: &Name,
+        handler: Handler,
+        (result, failure): (Type, RecordId),
+        position: Position,
+    ) -> Result<TypedHandler, Diagnostic> {
+        match handler {
+            Handler::Fallback(fallback) => {
+                let fallback = self.checked_operand(fallback, result)?;
+                self.require_new_fallback(&fallback)?;
+                Ok(TypedHandler::Fallback(fallback))
+            }
+            Handler::PassOn(passed) => {
+                self.require_same_failure(function, failure, passed)?;
+                Ok(TypedHandler::PassOn(self.failure_exit(position)))
+            }
+        }
     }
 
     #[inline(never)]
@@ -1812,6 +1845,14 @@ fn parameters(
         });
     }
     Ok(signature.parameters.clone())
+}
+
+#[inline(never)]
+fn misplaced_mark(mark: Option<Mark>, position: Position) -> Result<(Value, Type), Diagnostic> {
+    Err(match mark {
+        Some(mark) => mark.needs_name(position),
+        None => look_needs_name(position),
+    })
 }
 
 #[inline(never)]

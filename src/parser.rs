@@ -1258,10 +1258,11 @@ impl Parser<'_> {
             return Ok(arguments);
         }
         loop {
-            arguments.push(match self.argument_mark() {
-                Some(mark) => self.marked_name(mark)?,
-                None => self.expression(0, nesting + 1)?,
-            });
+            if let Some(mark) = self.argument_mark() {
+                self.marked_name(mark, &mut arguments)?;
+            } else {
+                arguments.push(self.expression(0, nesting + 1)?);
+            }
             if self.closes_values("expected ',' or ')' after call argument")? {
                 return Ok(arguments);
             }
@@ -1330,13 +1331,21 @@ impl Parser<'_> {
     }
 
     #[inline(never)]
-    fn marked_name(&mut self, mark: Mark) -> Result<Expression, Diagnostic> {
+    fn marked_name(
+        &mut self,
+        mark: Mark,
+        arguments: &mut Vec<Expression>,
+    ) -> Result<(), Diagnostic> {
         let position = self.take()?.position;
         if self.front_word().is_none_or(is_reserved) || !self.ends_argument(1) {
             return Err(mark.needs_name(position));
         }
         let name = self.name()?;
-        Expression::new(ExpressionKind::Marked(mark, name), position)
+        arguments.push(Expression::new(
+            ExpressionKind::Marked(mark, name),
+            position,
+        )?);
+        Ok(())
     }
 
     #[inline(never)]

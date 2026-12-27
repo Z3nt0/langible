@@ -36,11 +36,11 @@ impl Validator {
     pub(super) fn marked_argument(
         &mut self,
         function: &Name,
-        mark: Mark,
-        position: Position,
+        (mark, position): (Mark, Position),
         name: Name,
         parameter: ParameterType,
-    ) -> Result<TypedExpression, Diagnostic> {
+        values: &mut Vec<TypedExpression>,
+    ) -> Result<(), Diagnostic> {
         if self.open_stages > 0 {
             return Err(Diagnostic::syntax(
                 position,
@@ -70,27 +70,28 @@ impl Validator {
             Some(Mark::Give) => self.require_owned("give away", "give", binding, &name)?,
         }
         self.mention(binding.id, Some(mark), &name)?;
-        Ok(value)
+        values.push(value);
+        Ok(())
     }
 
     #[inline(never)]
-    pub(super) fn require_unmarked(
+    pub(super) fn unmarked_argument(
         &self,
         function: &Name,
-        value: &TypedExpression,
+        value: TypedExpression,
         parameter: ParameterType,
+        values: &mut Vec<TypedExpression>,
     ) -> Result<(), Diagnostic> {
-        self.require_type(value, parameter.kind)?;
-        let Some(mark) = parameter.mark else {
-            return Ok(());
-        };
-        match (mark, &value.value) {
-            (Mark::Change | Mark::Give, Value::Binding(id)) => {
-                Err(self.missing_mark(&function.text, mark, *id, value))
+        self.require_type(&value, parameter.kind)?;
+        match (parameter.mark, &value.value) {
+            (Some(mark), Value::Binding(id)) => {
+                return Err(self.missing_mark(&function.text, mark, *id, &value));
             }
-            (Mark::Change, _) => Err(mark.needs_name(value.position)),
-            (Mark::Give, _) => Ok(()),
+            (Some(Mark::Change), _) => return Err(Mark::Change.needs_name(value.position)),
+            (Some(Mark::Give) | None, _) => {}
         }
+        values.push(value);
+        Ok(())
     }
 
     fn require_mark_fits(
