@@ -815,7 +815,7 @@ impl Parser<'_> {
     fn record_literal(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
         let position = self.position();
         let record = self.record_reference()?;
-        self.take()?;
+        self.take_call_opening()?;
         self.skip_newlines()?;
         let mut values = Vec::new();
         loop {
@@ -833,6 +833,7 @@ impl Parser<'_> {
                 self.take()?;
                 return Expression::new(ExpressionKind::Record { record, values }, position);
             }
+            self.mark_here(LayoutRole::ItemSeparator);
             self.require_symbol(Symbol::Comma, "expected ',' or ')' after field value")?;
             self.skip_newlines()?;
         }

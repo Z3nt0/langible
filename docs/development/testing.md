@@ -118,7 +118,9 @@ the specimens, `--check`, exit codes, and files that are already canonical, do n
 parse, have a type error, or are read-only. It removes the indentation of every
 example and benchmark program and changes its line endings, then requires the
 original bytes back. Tests for symbolic links and file modes run only on Unix, and
-the read-only test runs only on Windows.
+the read-only test runs only on Windows. The cases for records and `read` statements
+first failed because the parser did not mark a new record's `(` and commas. Record
+declarations and `read` lines were already laid out correctly.
 
 `src/formatter/tests.rs` generates Rust before and after formatting with every
 position replaced by one value, and requires the same Rust or the same diagnostic. It
@@ -127,9 +129,13 @@ quoted in `tests/`.
 
 `tests/json_diagnostics.rs` compares the exact output of
 `check --message-format json`, including escaping, columns after `é`, `𝔸`, and tabs,
-fixes for `==` and `!=`, and tool failures that stay on standard error. The
+fixes for `==` and `!=`, and tool failures that stay on standard error. It also
+covers record and `read` errors, which passed when added because they use the same
+output code. The
 acceptance tests in both files first failed because the CLI rejected the new
-arguments. The test that rejects invalid arguments passed throughout.
+arguments. The test that rejects invalid arguments passed throughout. It once
+expected `run` to reject `--message-format`. `run` now forwards that option to the
+program, and a separate test checks this.
 
 `tests/traversal.rs` runs the [breadth-first](../../examples/breadth-first-search.ngbl),
 [depth-first](../../examples/depth-first-search.ngbl), and

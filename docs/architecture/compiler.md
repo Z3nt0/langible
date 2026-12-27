@@ -161,14 +161,16 @@ parser records a `LayoutMark` for the roles that a token alone does not show:
 | --- | --- |
 | `OpenBody` | The line break after a construct's opening line |
 | `CloseBody` | The `end`, `End`, `else`, or `Else` that ends a body |
-| `CallOpening` | The `(` of a call, `quotient` or `remainder`, or function declaration |
+| `CallOpening` | The `(` of a call, `quotient` or `remainder`, a new record, or a function declaration |
 | `Negate` | A `-` that negates one value |
-| `ItemSeparator` | A `,` between list items or call arguments |
+| `ItemSeparator` | A `,` between list items, call arguments, or the values of a new record |
 
 The parser decides these roles because names such as `if` and `dictionary` are
 contextual. It records marks only for `format`. Marks appear in source order, at most
 one per token. A new construct with a body, a call-like `(`, or a separator needs its
-mark, or `format` gives it the wrong indentation or spacing.
+mark, or `format` gives it the wrong indentation or spacing. The checks below compare
+tokens, so they do not catch that. `closes_block` marks the end of every statement
+block and record declaration.
 
 Before returning, the formatter lexes its result, compares every token's kind and
 spelling with the original, and parses the result. It also requires every mark to be
