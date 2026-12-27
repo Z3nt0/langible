@@ -706,7 +706,7 @@ set ticket to same(give ticket)
 show label(same(renew(give ticket)))
 show redeem(make("Cai"))
 show label(Ticket(owner: "Dee"))
-show owner of make("Eve")
+show owner of (make("Eve"))
 show make("Fay")
 "#,
         "Ben\nAna\nAna\nCai\nDee\nEve\nTicket(owner: \"Fay\")\n",
@@ -826,7 +826,7 @@ let seat = try board(change ticket, give spare, 6) otherwise fail
 "#
         ),
         "Seat\n4\nCai\nSpare\nDee\n",
-        "runtime error at 36:12: unhandled failure: Late(day: 6)\n",
+        "runtime error at 40:12: unhandled failure: Late(day: 6)\n",
     );
 }
 
@@ -943,7 +943,7 @@ show first(give ticket)
 fn a_resource_is_never_copied() {
     let copied = "cannot copy 'ticket'; a Ticket has one owner, so write 'give ticket' to hand it over or 'look ticket' to look at it";
     ticket_rejected("let second = @ticket\n", copied);
-    ticket_rejected("let second = @(ticket)\n", copied);
+    ticket_rejected("let second = (@ticket)\n", copied);
     ticket_rejected(
         "var second = Ticket(owner: \"x\")\nset second to @ticket\n",
         copied,
@@ -1308,7 +1308,7 @@ fn a_resource_crosses_files() {
     fixture.write("tickets.ngbl", TICKETS);
     fixture.write(
         "main.ngbl",
-        &format!(
+        format!(
             "use Ticket, label, rename, redeem from \"tickets.ngbl\"\n{TICKET}show rename(change ticket, \"Ben\")\nlet seen = look ticket\nshow label(seen)\nshow redeem(give ticket)\n"
         ),
     );
@@ -1320,7 +1320,7 @@ fn a_resource_crosses_files() {
     );
     fixture.write(
         "main.ngbl",
-        &format!(
+        format!(
             "use Ticket, label, redeem from \"tickets.ngbl\"\n{TICKET}show redeem(give ticket)\nshow label(ticket)\n"
         ),
     );
