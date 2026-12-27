@@ -104,6 +104,61 @@ fn escapes_paths_and_messages_and_does_not_fix_other_errors() {
 }
 
 #[test]
+fn reports_record_and_read_errors_with_the_same_schema() {
+    let fixture = Fixture::new();
+    let declaration = "record Student\n    name: Text\n    score: Integer\nend record\n";
+    for (statement, column, message) in [
+        ("show Course(title: \"Art\")", 6, "unknown record 'Course'"),
+        (
+            "show Student(name: \"é\")",
+            6,
+            "'Student' needs a value for 'score'",
+        ),
+        (
+            "show Student(name: \"é\", age: 9)",
+            25,
+            "'Student' has no field 'age'; its fields are: name, score",
+        ),
+        (
+            "read cutoff from argument 0 as Integer",
+            27,
+            "argument positions start at 1",
+        ),
+    ] {
+        fixture.write("report.ngbl", format!("{declaration}{statement}\n"));
+        assert_output(
+            fixture.invoke(JSON_ARGS),
+            1,
+            &(format!(
+                r#"{{"version":1,"diagnostics":[{{"file":"report.ngbl","line":5,"column":{column},"severity":"error","message":"{message}","fix":null}}]}}"#
+            ) + "\n"),
+            "",
+        );
+        assert_output(
+            fixture.invoke(&["check", "report.ngbl"]),
+            1,
+            "",
+            &format!("report.ngbl:5:{column}: error: {message}\n"),
+        );
+    }
+}
+
+#[test]
+fn a_program_with_records_and_reads_has_no_diagnostics() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "report.ngbl",
+        "record Student\n    name: Text\nend record\nread name from argument 1 as Text\nshow Student(name: name)\n",
+    );
+    assert_output(
+        fixture.invoke(JSON_ARGS),
+        0,
+        "{\"version\":1,\"diagnostics\":[]}\n",
+        "",
+    );
+}
+
+#[test]
 fn tool_failures_stay_on_standard_error() {
     let fixture = Fixture::new();
     fixture.write("invalid.ngbl", [0xff]);

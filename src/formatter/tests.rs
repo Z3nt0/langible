@@ -68,6 +68,26 @@ fn formatting_preserves_generated_rust_and_diagnostics_at_fixed_positions() {
     }
 }
 
+#[test]
+fn formatting_preserves_records_and_read_statements() {
+    for source in [
+        "record Student\nname :Text\n\n\nmarks:List of Integer\nend record\nvar ana=Student (name:\"Ana\",\nmarks : [91])\nset name  of ana to \"Bea\"\nshow [ana,Student(\nmarks:[\n1,2],name:name of(ana)\n)]\n",
+        "Record Student :\nname :Text\nEnd .\nRead name from argument 1 as Text .\nShow Student (name:name\n) .\n",
+        "read path from argument 1 as Text\nread scores from file(\npath) as Dictionary of Text to Integer\nshow scores\n",
+        "record Odd\nEnd :Integer\nend\nfunction Record (x:Integer) returns Integer\nreturn x\nend\nlet read=Record (1)\nshow Odd (End:read)\n",
+    ] {
+        compile_with_fixed_positions(source).expect("accept the program");
+        assert_same_program(source, source);
+    }
+    for source in [
+        "show Course (title:\"Art\")\n",
+        "record Student\nname:Text\nscore:Integer\nend\nshow Student (score:1)\n",
+    ] {
+        compile_with_fixed_positions(source).expect_err("reject the program");
+        assert_same_program(source, source);
+    }
+}
+
 fn plain_literal(rest: &str) -> Option<(String, usize)> {
     let mut value = String::new();
     let mut characters = rest.char_indices();

@@ -51,10 +51,32 @@ const BEFORE_AFTER: &[(&str, &str)] = &[
     ),
 ];
 
-#[test]
-fn formats_the_specimens_and_reaches_a_fixed_point() {
+const RECORDS: &[(&str, &str)] = &[
+    (
+        "record Student\nname :Text\n\n\nmarks: List of  Integer\n  end record\nRead title from argument 1 as Text .\nlet ana=Student (name : title,\n  marks: [91])\nvar ben = Student(\nname:\"Ben\", marks: [\n72 ])\nset name  of ben to name of(ana)\n",
+        "record Student\n    name: Text\n\n    marks: List of Integer\nend record\nRead title from argument 1 as Text.\nlet ana = Student(name: title, marks: [91])\nvar ben = Student(\n    name: \"Ben\",\n    marks: [\n        72\n    ]\n)\nset name of ben to name of (ana)\n",
+    ),
+    (
+        "Record Student :\n\nname:Text\n\t\tscore :Integer\n\nEnd .\nLet ana start at Student (name:\"Ana\"\n,score : 91\n) .\nSet score  of ana to score of ana+1 .\nShow score of ana .\n",
+        "Record Student:\n    name: Text\n    score: Integer\nEnd.\nLet ana start at Student(name: \"Ana\", score: 91).\nSet score of ana to score of ana + 1.\nShow score of ana.\n",
+    ),
+    (
+        "record Point\nx:Integer\ny:Integer\nend\nfunction furthest (points :List of Point) returns Point\nreturn last item in points\nend\nlet points=[ Point (x:- 1,y:0),Point(\n\nx:(2)\n\n\n,y:quotient (7,2)\n\n) ]\nfor each point in points\nif x of(furthest (points))+5>=0\nshow Point(x : x of point , y:3)\nend\nend\n",
+        "record Point\n    x: Integer\n    y: Integer\nend\nfunction furthest(points: List of Point) returns Point\n    return last item in points\nend\nlet points = [Point(x: -1, y: 0), Point(\n    x: (2),\n\n    y: quotient(7, 2)\n)]\nfor each point in points\n    if x of (furthest(points)) + 5 >= 0\n        show Point(x: x of point, y: 3)\n    end\nend\n",
+    ),
+    (
+        "record Odd\nEnd :Integer\nif:Text\nrecord : Boolean\nend\nfunction Record (x :Integer) returns Integer\nreturn x\nend\nlet read=Record (1)\nlet of = [Odd (End:read,if:\"a\",record:true)]\nshow of\n",
+        "record Odd\n    End: Integer\n    if: Text\n    record: Boolean\nend\nfunction Record(x: Integer) returns Integer\n    return x\nend\nlet read = Record(1)\nlet of = [Odd(End: read, if: \"a\", record: true)]\nshow of\n",
+    ),
+    (
+        "read  file from argument 01 as  Text\nread cutoff from   argument 2 as Integer\n\n\n\nread scores from file file as Dictionary  of Text to Integer\nRead more from file (\nfile ) as Dictionary of Text to Integer .\nshow scores\n",
+        "read file from argument 01 as Text\nread cutoff from argument 2 as Integer\n\nread scores from file file as Dictionary of Text to Integer\nRead more from file (\n    file\n) as Dictionary of Text to Integer.\nshow scores\n",
+    ),
+];
+
+fn assert_formats(cases: &[(&str, &str)]) {
     let fixture = Fixture::new();
-    for &(before, after) in BEFORE_AFTER {
+    for &(before, after) in cases {
         let path = fixture.write("source.ngbl", before);
         let output = fixture.invoke(&["format", "source.ngbl"]);
         assert_output(output, 0, "", "");
@@ -68,6 +90,16 @@ fn formats_the_specimens_and_reaches_a_fixed_point() {
             "",
         );
     }
+}
+
+#[test]
+fn formats_the_specimens_and_reaches_a_fixed_point() {
+    assert_formats(BEFORE_AFTER);
+}
+
+#[test]
+fn lays_out_records_and_read_statements() {
+    assert_formats(RECORDS);
 }
 
 #[test]
