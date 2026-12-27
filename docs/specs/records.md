@@ -85,8 +85,12 @@ Show score of ana.
 - A field holds an `Integer`, `Text`, `Boolean`, `List of Integer`, or
   `List of Text`, under D6.
 - A record name starts with a capital letter, under D2. It cannot be `Text`,
-  `Integer`, `Boolean`, `List`, or `Dictionary`, and it cannot match a function or
-  a visible binding.
+  `Integer`, `Boolean`, `List`, or `Dictionary`, and it cannot match a function,
+  another record, or a visible binding. When two functions or records share a
+  name, the later one is reported. A binding that repeats a record name is
+  reported at the binding, wherever the record is declared.
+- Record names are resolved before statements are checked, so an unknown record
+  is reported first, at the first place the program mentions it.
 - Field names belong to their record. A field can share its name with a binding,
   a parameter, or a field of another record.
 
@@ -97,7 +101,10 @@ Show score of ana.
 - Line breaks are allowed after `(`, after each comma, and before `)`, as in
   calls.
 - There are no default values. A missing, repeated, or unknown field is a check
-  error.
+  error. When several fields are missing, the error names the first in
+  declaration order.
+- Every value needs its label. `Student("Cai", 84)` and `Student()` are check
+  errors, and so is an unlabelled value after a labelled one.
 
 ### Reading
 
@@ -105,7 +112,8 @@ Show score of ana.
 - After `of`, write a record name, a list read (`first item in`, `last item in`,
   or `item at position ... in`), or an expression in parentheses. So
   `name of first item in students` and `score of (lookup "Ana" in roster otherwise ana)`
-  are both accepted.
+  are both accepted. A call needs the parentheses too, as in
+  `score of (find_student("Ana"))`.
 - A field read groups like `length of`: `score of ana + 5` adds five to the
   score.
 - A field that holds a list can be used directly where a list name can:
@@ -113,7 +121,8 @@ Show score of ana.
   `item at position 2 in marks of ana`.
 - `length of road` is a list length when `road` is a list, and a field read when
   `road` is a record. The checker chooses from the type, as it does for
-  [list updates](list-updates.md#rules).
+  [list updates](list-updates.md#rules). `length of` also accepts the list reads
+  above, because an item can be a record with a field named `length`.
 
 ### Changing
 
@@ -133,8 +142,8 @@ Show score of ana.
   Matching fields are not enough.
 - A record name can be written wherever `Text` can be a type: parameters,
   results, `List of Student`, `Dictionary of Text to Student`,
-  `empty List of Student`, and `empty Dictionary of Text to Student`. It cannot
-  be a dictionary key type.
+  `Dictionary of Text to List of Student`, `empty List of Student`, and
+  `empty Dictionary of Text to Student`. It cannot be a dictionary key type.
 - Every list and dictionary operation works on records except pipelines, which
   still need a `List of Integer`.
 - `[]` stays a `List of Integer`. Where a `List of Student` is needed, the check
@@ -315,6 +324,13 @@ These programs also run as described:
 | `set ana to 5` | `7:12: error: expected Student, found integer` |
 | `show ana is ben` | `7:10: error: cannot compare Student with Student; 'is' compares integers, text, or Booleans` |
 | `show [ana, 5]` | `7:12: error: expected Student, found integer` |
+| `show Student()` | `7:6: error: 'Student' is a record; label each value, as in 'Student(name: ...)'` |
+| `show Student(name: "Cai", 84)` | `7:27: error: expected a field name and ':' before the value` |
+| `show score of max(ana)` | `7:15: error: expected a record name, a list read, or a parenthesized expression after 'of'` |
+| `set score of first item in [ana] to 5` | `7:20: error: expected 'to' after update target` |
+| `set age of ana to 9` | `7:5: error: 'Student' has no field 'age'; its fields are: name, score` |
+| `let Student = 5` | `7:5: error: name 'Student' is already declared` |
+| `show from one in [ana]` / `take 1` / `end` | `7:18: error: expected integer list, found List of Student` |
 | `var group = [ana]` / `set group to []` | `8:14: error: expected List of Student, found integer list; write 'empty List of Student' for an empty list` |
 
 Each of these is a complete program:
@@ -325,6 +341,8 @@ Each of these is a complete program:
 | `record Text` / `name: Text` / `end record` | `1:8: error: 'Text' is a built-in type and cannot name a record` |
 | `record Student` / `end record` | `1:8: error: record 'Student' needs at least one field` |
 | `record Student` / `name: Text` / `name: Text` / `end record` | `3:1: error: name 'name' is already declared` |
+| `record Point` / `x: Integer` / `y: Integer` / `z: Integer` / `end record` / `show Point(y: 1)` | `6:6: error: 'Point' needs a value for 'x'` |
+| `record Student` / `name: Text` / `end record` / `function Student() returns Integer` / `return 1` / `end function` | `4:10: error: name 'Student' is already declared` |
 | `record Student` / `friends: List of Student` / `end record` | `2:10: error: a field holds Integer, Text, Boolean, List of Integer, or List of Text` |
 | `if true` / `record Student` / `name: Text` / `end record` / `end if` | `2:1: error: records can only be declared at top level` |
 | `record Student` / `name: Text` / `end function` | `3:1: error: this 'end function' closes a 'record' opened at 1:1` |
@@ -336,7 +354,8 @@ No existing program changes meaning, because each new form is a syntax error
 today. The error for an unsupported list item type gains the record option:
 `expected 'Integer' or 'Text', or a record name, after 'List of'; other list item types are not supported`.
 The assertion in `tests/functions_control_flow.rs` on its opening words still
-holds.
+holds. The error for a line that starts with no known statement lists `record`
+with the other statements.
 
 ## Implementation notes
 
