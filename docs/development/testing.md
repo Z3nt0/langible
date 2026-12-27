@@ -255,6 +255,11 @@ the previous compiler. Large literals must preserve order, duplicates, signed
 bounds, text escaping, and independent snapshots. A computed item must still
 fail at its original source position before any later failing item.
 
+Unit tests in `src/prelude.rs` check which runtime helpers are kept.
+`tests/runtime_helpers.rs` lists the exact helpers for programs that read
+arguments, read a file, or use a record. The execution
+suites check that every generated program still compiles.
+
 ## Structural checks
 
 - Verify all relative Markdown links resolve to tracked documents.

@@ -29,6 +29,7 @@ Rust syntax or semantic rule.
 | `formatter` | Lay out the original tokens from the parser's layout marks, and check the result |
 | `validate` | Resolve names and function signatures, infer types, enforce lexical scopes, binding updates, and return coverage |
 | `codegen` | Emit Rust functions and statements from validated input, escaping text as data |
+| `prelude` | Select the runtime helpers that a generated program needs |
 | `driver` | Stage files, invoke `rustc`, publish outputs, execute on `run`, clean up |
 | `diagnostic` | Structured source diagnostics shared by frontend stages |
 | `format_file` | Replace a source file with its formatted text through a temporary file |
@@ -53,6 +54,18 @@ while preserving an independent list on every evaluation. If any item needs
 evaluation, the generator keeps the entire list in expression order using
 `vec!` so checked operations can report the first error at its source position.
 Empty lists keep their explicit element type.
+
+The generated file includes only the runtime helpers its program needs, so
+`rustc` does not check the rest. `prelude` splits the helper source at blank lines
+and starts from the names in the program. It keeps each function, type, or trait
+that is named, and each trait whose method is called, then repeats with the names in
+the kept helpers. An `impl` block is kept when every helper type and trait on its
+first line is in use. An `impl` without a trait must also have a method that is
+called. The helpers for reading arguments and files, and the display code for each
+record, follow the same rules. Text in a program can keep an unused helper but
+cannot remove a needed one. Separate helpers with one blank line, and put no blank
+lines inside a helper. Put methods that are not always needed together in separate
+`impl` blocks.
 
 [Dictionaries](../specs/dictionaries.md) store typed key-value pairs in insertion
 order in a vector. A [hash map](https://doc.rust-lang.org/std/collections/struct.HashMap.html)

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use crate::Position;
 use crate::ast::{BinaryOperator, ItemType, ListEnd, Record, Type, Update};
+use crate::prelude;
 use crate::validate::{
     Argument, BindingId, FieldId, FunctionId, TypedExpression, TypedStage, ValidatedFunction,
     ValidatedProgram, ValidatedStatement, Value,
@@ -237,7 +238,9 @@ impl _NgblArgument {
         args[(self.number - 1) as usize].to_str().ok_or_else(|| _ngbl_error(self.line, self.column,
             format!("argument {} for '{}' is not valid Unicode text", self.number, self.name)))
     }
+}
 
+impl _NgblArgument {
     fn integer(&self, args: &'static [OsString]) -> Result<i64, _NgblError> {
         let value = self.text(args)?.trim_matches([' ', '\t']);
         _ngbl_integer(value).map_err(|error| {
@@ -962,17 +965,26 @@ fn loop_header(
 }
 
 fn record(rust: &mut String, record: &Record) {
-    let kind = Type::Record(record.id).rust_type();
     let mut declarations = String::new();
+    for (index, field) in record.fields.iter().enumerate() {
+        declarations.push_str(&format!("_field_{index}: {},\n", field.kind.rust_type()));
+    }
+    rust.push_str(&format!(
+        "\n#[derive(Clone)]\nstruct {} {{\n{declarations}}}\n",
+        Type::Record(record.id).rust_type()
+    ));
+}
+
+fn record_display(helpers: &mut String, record: &Record) {
     let mut labels = Vec::with_capacity(record.fields.len());
     let mut values = Vec::with_capacity(record.fields.len());
     for (index, field) in record.fields.iter().enumerate() {
-        declarations.push_str(&format!("_field_{index}: {},\n", field.kind.rust_type()));
         labels.push(format!("{}: {{}}", field.name.text));
         values.push(format!("self._field_{index}.field()"));
     }
-    rust.push_str(&format!(
-        "\n#[derive(Clone)]\nstruct {kind} {{\n{declarations}}}\n\nimpl _NgblField for {kind} {{\nfn field(&self) -> String {{\nformat!(\"{}({})\", {})\n}}\n}}\n",
+    helpers.push_str(&format!(
+        "\nimpl _NgblField for {} {{\nfn field(&self) -> String {{\nformat!(\"{}({})\", {})\n}}\n}}\n",
+        Type::Record(record.id).rust_type(),
         record.name.text,
         labels.join(", "),
         values.join(", ")
@@ -1025,19 +1037,11 @@ pub(crate) fn generate(program: &ValidatedProgram) -> String {
             .parameters
             .extend(function.parameters.iter().map(|(id, _)| *id));
     }
-    let mut rust = String::from(PRELUDE);
+    let mut helpers = [PRELUDE, INPUTS, FILE_INPUT].concat();
+    let mut rust = String::new();
     for declared in &program.records {
         record(&mut rust, declared);
-    }
-    let reads_file = program
-        .statements
-        .iter()
-        .any(|s| matches!(s, ValidatedStatement::ReadFile { .. }));
-    if reads_file || !program.arguments.is_empty() {
-        rust.push_str(INPUTS);
-    }
-    if reads_file {
-        rust.push_str(FILE_INPUT);
+        record_display(&mut helpers, declared);
     }
     for validated in &program.functions {
         function(&mut rust, validated, &bindings);
@@ -1046,5 +1050,5 @@ pub(crate) fn generate(program: &ValidatedProgram) -> String {
     arguments(&mut rust, &program.arguments);
     statements(&mut rust, &program.statements, &bindings);
     rust.push_str(ENTRY_POINT);
-    rust
+    prelude::required(&helpers, &rust) + &rust
 }

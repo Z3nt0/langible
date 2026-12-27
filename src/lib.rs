@@ -5,6 +5,7 @@ pub mod driver;
 mod formatter;
 mod lexer;
 mod parser;
+mod prelude;
 mod validate;
 
 pub use diagnostic::{Diagnostic, Position};
