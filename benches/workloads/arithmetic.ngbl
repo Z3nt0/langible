@@ -1,7 +1,7 @@
 Function chain_length(seed: Integer) returns Integer:
     Let current start at seed.
     Let steps start at 1.
-    While current != 1:
+    While current is not 1:
         If remainder(current, 2) is equal to 0:
             Set current to quotient(current, 2).
         Else:

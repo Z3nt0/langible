@@ -387,3 +387,24 @@ fn reports_missing_files_and_output_directories() {
     assert_eq!(output.status.code(), Some(1));
     assert!(!directory.0.join("missing").exists());
 }
+
+#[test]
+fn every_benchmark_workload_passes_check() {
+    let workloads = Path::new(env!("CARGO_MANIFEST_DIR")).join("benches/workloads");
+    let mut sources: Vec<PathBuf> = fs::read_dir(&workloads)
+        .expect("the workload directory can be read")
+        .map(|entry| entry.expect("a workload entry can be read").path())
+        .filter(|path| path.extension() == Some(OsStr::new("ngbl")))
+        .collect();
+    sources.sort();
+    assert!(!sources.is_empty());
+    for source in sources {
+        let output = invoke("check", &source);
+        assert!(
+            output.status.success(),
+            "{} failed check: {}",
+            source.display(),
+            stderr(&output)
+        );
+    }
+}
