@@ -494,17 +494,13 @@ impl Parser<'_> {
     }
 
     fn reject_retired_symbol(&self) -> Result<(), Diagnostic> {
-        if self.at_symbol(Symbol::EqualEqual) {
-            return Err(Diagnostic::syntax(
-                self.position(),
-                "'==' is not used for equality; write 'a is b'",
-            ));
-        }
-        if self.at_symbol(Symbol::NotEqual) {
-            return Err(Diagnostic::syntax(
-                self.position(),
-                "'!=' is not used for inequality; write 'a is not b'",
-            ));
+        if let Some(TokenKind::Symbol(symbol @ (Symbol::EqualEqual | Symbol::NotEqual))) =
+            self.tokens.front().map(|token| &token.kind)
+        {
+            return Err(Diagnostic::RetiredComparison {
+                position: self.position(),
+                negated: *symbol == Symbol::NotEqual,
+            });
         }
         if self.at_symbol(Symbol::Slash) {
             return Err(Diagnostic::syntax(

@@ -48,6 +48,10 @@ pub enum Diagnostic {
         position: Position,
         name: String,
     },
+    RetiredComparison {
+        position: Position,
+        negated: bool,
+    },
 }
 
 impl Diagnostic {
@@ -68,7 +72,8 @@ impl Diagnostic {
             | Self::UnknownFunction { position, .. }
             | Self::UnknownRecord { position, .. }
             | Self::ArgumentCount { position, .. }
-            | Self::MissingReturn { position, .. } => *position,
+            | Self::MissingReturn { position, .. }
+            | Self::RetiredComparison { position, .. } => *position,
         }
     }
 }
@@ -105,6 +110,12 @@ impl fmt::Display for Diagnostic {
                 formatter,
                 "function '{name}' may finish without returning a value; every path must end with 'return'"
             ),
+            Self::RetiredComparison { negated: false, .. } => {
+                formatter.write_str("'==' is not used for equality; write 'a is b'")
+            }
+            Self::RetiredComparison { negated: true, .. } => {
+                formatter.write_str("'!=' is not used for inequality; write 'a is not b'")
+            }
         }
     }
 }

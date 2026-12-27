@@ -1,4 +1,5 @@
 mod format_file;
+mod json_diagnostics;
 
 use std::env;
 use std::error::Error;
@@ -15,12 +16,13 @@ use langible::{Diagnostic, FormatError, compile, format_source};
 
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
 
-const USAGE: &str = "usage: langible check <source.ngbl>\n       langible format <source.ngbl> [--check]\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl> [arguments...]\n       langible --help\n       langible --version\n";
+const USAGE: &str = "usage: langible check <source.ngbl> [--message-format json]\n       langible format <source.ngbl> [--check]\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl> [arguments...]\n       langible --help\n       langible --version\n";
 
 enum Command {
     Help,
     Version,
     Check(PathBuf),
+    CheckJson(PathBuf),
     Format {
         source: PathBuf,
         check: bool,
@@ -125,6 +127,11 @@ fn arguments(args: Vec<OsString>) -> Result<Command, CliError> {
         [command] if command == "--help" => Ok(Command::Help),
         [command] if command == "--version" => Ok(Command::Version),
         [command, source] if command == "check" => Ok(Command::Check(source.into())),
+        [command, source, flag, format]
+            if command == "check" && flag == "--message-format" && format == "json" =>
+        {
+            Ok(Command::CheckJson(source.into()))
+        }
         [command, source] if command == "format" && source != "--check" => Ok(Command::Format {
             source: source.into(),
             check: false,
@@ -179,6 +186,19 @@ fn read_program(path: &Path) -> Result<langible::CompiledProgram, CliError> {
     })
 }
 
+fn check_json(path: &Path) -> Result<i32, CliError> {
+    let source = read_source(path)?;
+    let (output, code) = match compile(&source) {
+        Ok(_) => (json_diagnostics::SUCCESS.to_owned(), 0),
+        Err(diagnostic) => (json_diagnostics::render(path, &source, &diagnostic), 1),
+    };
+    io::stdout()
+        .lock()
+        .write_all(output.as_bytes())
+        .map_err(CliError::Output)?;
+    Ok(code)
+}
+
 fn format_file(path: &Path, check: bool) -> Result<i32, CliError> {
     let source = read_source(path)?;
     let formatted = format_source(&source).map_err(|error| match error {
@@ -217,6 +237,7 @@ fn execute(command: Command) -> Result<i32, CliError> {
         Command::Check(path) => {
             read_program(&path)?;
         }
+        Command::CheckJson(path) => return check_json(&path),
         Command::Format { source, check } => return format_file(&source, check),
         Command::Build { source, output } => {
             driver::build(&read_program(&source)?, &output).map_err(CliError::Driver)?
