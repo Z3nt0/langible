@@ -499,6 +499,10 @@ impl Validator {
     }
 
     #[inline(never)]
+    #[expect(
+        clippy::boxed_local,
+        reason = "unboxing in the caller would enlarge a recursive stack frame"
+    )]
     fn update_field(&mut self, update: Box<FieldUpdate>) -> Result<ValidatedStatement, Diagnostic> {
         let FieldUpdate {
             field,
@@ -906,6 +910,10 @@ impl Validator {
         Ok((Value::Not(operand), Type::Boolean))
     }
 
+    #[expect(
+        clippy::boxed_local,
+        reason = "unboxing in the caller would enlarge a recursive stack frame"
+    )]
     fn boxed_expression(
         &mut self,
         expression: Box<Expression>,
@@ -1119,6 +1127,10 @@ impl Validator {
     }
 
     #[inline(never)]
+    #[expect(
+        clippy::boxed_local,
+        reason = "unboxing in the caller would enlarge a recursive stack frame"
+    )]
     fn read(&mut self, read: Box<Read>) -> Result<ValidatedStatement, Diagnostic> {
         let Read {
             position,
