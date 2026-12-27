@@ -128,10 +128,14 @@ grouping parentheses, each pair on its own.
 - An empty pair is always `[]` or `()`.
 
 The formatter applies no maximum line width. It never splits an inline bracket.
+Each bracket controls the breaks at its own delimiters and separators. A nested
+expanded bracket or a construct with required line breaks keeps those breaks
+even when it appears inside an inline bracket.
 
 A dictionary keeps the form the parser already sees. `dictionary` followed by a
 line break is multiline: one entry per line, no commas, and `end` on its own
-line. Otherwise the whole literal is inline, with `,` between entries.
+line. Otherwise the dictionary's entries are separated by `,` without a line
+break at the separators. Expressions inside entries keep their own layout.
 
 Each collection stage and each sentence inside `From names:` has its own line, as
 the grammar requires.
