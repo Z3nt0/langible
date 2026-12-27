@@ -134,7 +134,8 @@ End.
 - `otherwise` handles only the call in the `try` line. A failure raised inside
   either branch leaves the enclosing function, as it would outside the block.
 - A `try` block closes with `end try` or bare `end`, or with `End.` in the sentence
-  form. It counts as one level toward the 128-level nesting limit. A path ends when
+  form. It uses one level of the
+  [nesting budget](functions-and-control-flow.md#nesting-limits). A path ends when
   both branches end it.
 
 ### At top level
@@ -160,6 +161,43 @@ runtime error at 14:6: unhandled failure: MissingName(name: "Zed")
   arguments of a `try` call.
 - A program that needs to recover checks first, then fails explicitly, as
   `score_for` does with `has key`.
+
+### Values changed before a failure
+
+The [ownership contract](ownership.md#look-and-change) lets a function change its
+caller's value through a `change` parameter. Until that is implemented, a function
+that fails cannot have changed anything its caller can see.
+
+- A failure undoes nothing. The caller's value keeps every change made through
+  `change` before the failure. This holds for a fallback, `otherwise fail`, and a
+  `try` block.
+- `set total to try ... otherwise fail` does not replace `total` when the call
+  fails. Changes the call made through `change` stay.
+- A function that must leave a value alone when it fails checks first, and changes
+  the value only after the last point where it can fail.
+
+```text
+record TooMany
+    limit: Integer
+end record
+
+function admit(change visitors: List of Text, name: Text) returns Integer or fails with TooMany
+    set visitors to visitors adding name
+    if length of visitors > 2
+        fail with TooMany(limit: 2)
+    end if
+    return length of visitors
+end function
+
+var visitors = ["Ana", "Ben"]
+try admit(change visitors, "Cai") as total
+    show total
+otherwise
+    show visitors
+end try
+```
+
+This prints `["Ana", "Ben", "Cai"]`.
 
 ### Names
 
@@ -266,6 +304,14 @@ raised. Reporting both could be added later.
    Draft them when a program needs one value that can take several shapes.
 2. Add variants now and build failures on them. More general, but it would be the
    largest addition so far, with no example that needs it.
+
+### Clarification: values changed before a failure
+
+This is a clarification, not a new decision. The first draft did not say what
+happens to values changed through `change` when a function fails. The
+[ownership contract](ownership.md#clarification-values-changed-before-a-failure)
+already assumed that the changes stay, and the
+[rule above](#values-changed-before-a-failure) now says so.
 
 ## Acceptance cases
 

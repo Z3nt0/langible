@@ -185,13 +185,18 @@ and `Release ticket.`
 - The argument mark must match the parameter mark.
 - In one expression, a name written with `change` or `give` cannot appear a
   second time. An expression here means a whole initializer, `set` value,
-  `show` value, condition, `return` value, loop source, or repeat count. The name
-  on the left of `set`, including one after `of`, is not part of the expression.
+  `show` value, condition, `return` value, loop source, or repeat count. It is also
+  a whole `fail with` value, or the call on the first line of a `try` block. A `try`
+  fallback belongs to the expression that holds it. The name on the left of `set`,
+  including one after `of`, is not part of the expression.
 - Collection stages cannot use `change` or `give`, so stages keep having no
   effect outside their own values.
 - A `for each` loop over a list or dictionary keeps its snapshot, even when the
   body changes the source through `change`.
 - A function with a `change` parameter must still return a value.
+- If the function fails, the caller's value keeps every change made before the
+  failure. See
+  [values changed before a failure](recoverable-errors.md#values-changed-before-a-failure).
 
 ### Give
 
@@ -199,7 +204,9 @@ and `Release ticket.`
   cannot be used. A `var` can be `set` to a new value and used again.
 - The compiler does not evaluate conditions. If any path to a use has given the
   value away, the use is rejected. This covers `if` branches, the right side of
-  `and` and `or`, a `lookup` fallback, and loop rounds.
+  `and` and `or`, a `lookup` or `try` fallback, the branches of a `try` block, and
+  loop rounds.
+- A resource given to a call that fails is still given away.
 - A path that returns does not affect the code after its block.
 - A loop body that gives away a resource declared outside the loop must give that
   name a new value before the next round, on every path that continues.
@@ -228,11 +235,11 @@ and `Release ticket.`
 - A resource made and not named is released when the expression that made it
   finishes.
 - `return` evaluates its value, then releases every other resource the function
-  still owns, innermost block first.
+  still owns, innermost block first. `fail with` and `otherwise fail` do the same.
 - A runtime error releases every resource still owned in each active block and
   each calling function, innermost first, then prints the error and exits one.
   This covers checked arithmetic, position and key errors, the call depth limit,
-  and output failures.
+  output failures, and failures that no handler catches.
 - Release is not promised when the process is killed or runs out of memory, or
   when the machine stops.
 - In this contract, releasing cannot fail and runs no user code.
@@ -351,6 +358,14 @@ No current type needs to be released, so the move rules need one to be testable.
    structured, but view liveness, early returns, and error exits would each be
    handled separately. The roadmap calls for the representation.
 
+### Clarification: values changed before a failure
+
+This is a clarification, not a new decision. This contract always assumed that
+changes made through `change` stay when a function fails. That follows from D4,
+because `change` works on the caller's value itself and not on a copy, and
+nothing in either contract undoes a change. Recoverable errors now states
+[the same rule](recoverable-errors.md#clarification-values-changed-before-a-failure).
+
 ## Migration
 
 No existing valid program changes meaning or becomes an error. `let copy = scores`
@@ -456,6 +471,7 @@ column of the earlier operation. Diagnostics follow the existing
 | `add_visitor(change visitors, "Ben")` on `["Ana"]`, then `show visitors` | `["Ana", "Ben"]` |
 | `show ticket`, then `label(ticket)` | `Ticket(owner: "Ana")`, then `Ana` |
 | `set owner of ticket to "Ben"`, then `label(ticket)` | `Ben` |
+| A function with `change visitors: List of Text` adds `"Ben"`, then fails; the `otherwise` branch shows `visitors` | `["Ana", "Ben"]` |
 | Copy `visitors`, change the copy through `change`, `show` the original | Original unchanged |
 | `for each name in visitors` whose body passes `change visitors` | The loop sees the snapshot |
 | `let seen = look ticket` / `label(seen)` / `redeem(give ticket)` | Accepted |
@@ -530,7 +546,9 @@ release prints nothing (D2). Runtime cases also check output and exit status.
   [resource records](#resource-records).
 - **[Recoverable errors](recoverable-errors.md)** leave a block like `return`
   does, so the same release rules apply. Changes already made through `change`
-  stay, which becomes visible once a program can continue after a failure.
+  stay, which a program can see once it continues after a failure. Neither
+  contract says whether a function can declare a resource record after
+  `or fails with`. Settle that before implementing resources.
 - **[Modules](modules.md)** treat parameter marks as part of an exported
   function's signature. A `use` line can list a resource record like any record.
 
