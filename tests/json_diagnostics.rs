@@ -130,10 +130,25 @@ fn tool_failures_stay_on_standard_error() {
 #[test]
 fn json_is_only_a_check_option() {
     let fixture = Fixture::new();
-    for (command, format) in [("check", "xml"), ("build", "json"), ("run", "json")] {
+    for (command, format) in [("check", "xml"), ("build", "json")] {
         let output = fixture.invoke(&[command, "report.ngbl", "--message-format", format]);
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         assert!(output.stderr.starts_with(b"usage:"));
     }
+}
+
+#[test]
+fn run_forwards_the_json_option_to_the_program() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "report.ngbl",
+        "read option from argument 1 as Text\nread format from argument 2 as Text\nshow [option, format]\n",
+    );
+    assert_output(
+        fixture.invoke(&["run", "report.ngbl", "--message-format", "json"]),
+        0,
+        "[\"--message-format\", \"json\"]\n",
+        "",
+    );
 }

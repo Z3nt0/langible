@@ -594,6 +594,7 @@ stack notes in the [compiler architecture](../architecture/compiler.md).
 | Path holding `"` or `\`, message holding a quoted character | Valid JSON |
 | Missing file in JSON mode | Empty standard output; message on standard error; exit 1 |
 | `--message-format xml`, `format` with no path | Usage; exit 2 |
+| `run` with `--message-format json` after the source path | Both words reach the program as arguments, under the [external inputs contract](external-inputs.md#running-and-building) |
 | `check` without the option | Output identical to today |
 
 ## Out of scope
