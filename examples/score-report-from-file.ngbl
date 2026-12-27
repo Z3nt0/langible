@@ -1,0 +1,20 @@
+Read roster_file from argument 1 as Text.
+Read passing_score from argument 2 as Integer.
+Read scores from file roster_file as Dictionary of Text to Integer.
+
+Let qualifying_scores start at empty Dictionary of Text to Integer.
+Let qualified_count start at 0.
+
+for each name, score in scores
+    If score >= passing_score:
+        Set qualifying_scores to qualifying_scores adding name as score.
+        Set qualified_count to qualified_count + 1.
+    End.
+end for
+
+Show "Passing score".
+Show passing_score.
+Show "Qualifying scores".
+Show qualifying_scores.
+Show "Total qualified".
+Show qualified_count.
