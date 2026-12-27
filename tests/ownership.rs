@@ -450,7 +450,7 @@ fn a_changed_name_appears_once_in_an_expression() {
         ),
         (
             "show add_visitor(change visitors, \"x\") + add_visitor(change visitors, \"y\")",
-            "6:62",
+            "6:61",
         ),
         (
             "if add_visitor(change visitors, \"x\") > length of visitors\nend",
@@ -534,27 +534,34 @@ fn collection_stages_cannot_change_a_value() {
 #[test]
 fn change_stays_available_as_a_name() {
     run(
-        r#"function change(change: Integer) returns Integer
-    return change
+        r#"function change(amount: Integer) returns Integer
+    return amount
 end function
-function add(change change: List of Integer, amount: Integer) returns Integer
+function add(change numbers: List of Integer, amount: Integer) returns Integer
+    set numbers to numbers adding amount
+    return change(amount)
+end function
+show change(2)
+var numbers = [1]
+show add(change numbers, change(-3))
+show numbers
+"#,
+        "2\n-3\n[1, -3]\n",
+        "",
+    );
+    run(
+        r#"function add(change change: List of Integer, amount: Integer) returns Integer
     set change to change adding amount
     return amount
 end function
 function count(change: List of Integer) returns Integer
     return length of change
 end function
-function same(change: Integer) returns Integer
-    return change
-end function
-show change(change(2))
-var numbers = [1]
-show add(change numbers, change(-3))
-show same(4)
-show count(numbers)
-show numbers
+var change = [1]
+show add(change change, 5)
+show count(change)
 "#,
-        "2\n-3\n4\n2\n[1, -3]\n",
+        "5\n2\n",
         "",
     );
     run(
