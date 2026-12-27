@@ -7,6 +7,7 @@ use std::thread;
 use langible::compile;
 
 const KIBIBYTE: usize = 1024;
+const GUARDED_KIBIBYTES: usize = KIBIBYTE;
 const PROBE_KIBIBYTES: usize = 8 * KIBIBYTE;
 const RESOLUTION_KIBIBYTES: usize = 4;
 const EXCESSIVE_LEVELS: usize = 140;
@@ -325,6 +326,19 @@ fn probe(kibibytes: usize, nesting: &'static Nesting) {
         .expect("start a probe thread")
         .join()
         .expect("compile nested source");
+}
+
+#[test]
+fn nested_programs_compile_with_a_reduced_stack() {
+    for nesting in NESTINGS {
+        thread::Builder::new()
+            .name(String::from(nesting.name))
+            .stack_size(GUARDED_KIBIBYTES * KIBIBYTE)
+            .spawn(|| nesting.compile())
+            .expect("start a thread with a reduced stack")
+            .join()
+            .expect("compile nested source");
+    }
 }
 
 #[test]
