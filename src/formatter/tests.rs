@@ -67,3 +67,66 @@ fn formatting_preserves_generated_rust_and_diagnostics_at_fixed_positions() {
         assert_same_program(source, source);
     }
 }
+
+fn plain_literal(rest: &str) -> Option<(String, usize)> {
+    let mut value = String::new();
+    let mut characters = rest.char_indices();
+    while let Some((index, character)) = characters.next() {
+        match character {
+            '"' => return Some((value, index + 1)),
+            '\\' => match characters.next()?.1 {
+                'n' => value.push('\n'),
+                'r' => value.push('\r'),
+                't' => value.push('\t'),
+                escaped @ ('"' | '\\') => value.push(escaped),
+                _ => return None,
+            },
+            character => value.push(character),
+        }
+    }
+    None
+}
+
+fn string_literals(rust: &str) -> Vec<String> {
+    let mut literals = Vec::new();
+    let mut rest = rust;
+    while let Some(quote) = rest.find('"') {
+        let (before, literal) = rest.split_at(quote);
+        let literal = &literal[1..];
+        let hashes = before.len() - before.trim_end_matches('#').len();
+        if before.trim_end_matches('#').ends_with('r') {
+            let closing = format!("\"{}", "#".repeat(hashes));
+            let (value, after) = literal
+                .split_once(closing.as_str())
+                .expect("close raw string literal");
+            literals.push(value.to_owned());
+            rest = after;
+        } else if let Some((value, length)) = plain_literal(literal) {
+            literals.push(value);
+            rest = &literal[length..];
+        } else {
+            rest = literal;
+        }
+    }
+    literals
+}
+
+#[test]
+fn formatting_preserves_the_accepted_programs_in_the_tests() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut accepted = 0;
+    for entry in fs::read_dir(directory).expect("read test directory") {
+        let path = entry.expect("read directory entry").path();
+        if path.extension().is_none_or(|extension| extension != "rs") {
+            continue;
+        }
+        let rust = fs::read_to_string(&path).expect("read test file");
+        for source in string_literals(&rust) {
+            if source.contains('\n') && compile_with_fixed_positions(&source).is_ok() {
+                assert_same_program(&source, &format!("{}: {source}", path.display()));
+                accepted += 1;
+            }
+        }
+    }
+    assert!(accepted > 100, "found only {accepted} accepted programs");
+}

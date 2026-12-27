@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use langible::compile;
+use langible::{Diagnostic, FormatError, compile, format_source};
 
 struct SplitMix64(u64);
 
@@ -273,6 +273,42 @@ fn check(source: &str, seed: u64, case: u64) -> bool {
     }
 }
 
+fn message_without_position(error: Diagnostic) -> String {
+    let message = error.to_string();
+    match message.split_once(", first declared at ") {
+        Some((message, _)) => message.to_owned(),
+        None => message,
+    }
+}
+
+fn check_format(source: &str, seed: u64, case: u64) {
+    let context = format!("at seed {seed}, case {case}: {source:?}");
+    let outcome = |source: &str| {
+        compile(source)
+            .map(|_| ())
+            .map_err(message_without_position)
+    };
+    match catch_unwind(|| format_source(source)) {
+        Err(_) => panic!("formatter panic {context}"),
+        Ok(Err(FormatError::Internal)) => panic!("internal formatter error {context}"),
+        Ok(Err(FormatError::Source(error))) => {
+            assert_eq!(
+                outcome(source),
+                Err(message_without_position(error)),
+                "{context}"
+            );
+        }
+        Ok(Ok(formatted)) => {
+            assert_eq!(outcome(&formatted), outcome(source), "{context}");
+            assert_eq!(
+                format_source(&formatted).expect("parse formatted source"),
+                formatted,
+                "{context}"
+            );
+        }
+    }
+}
+
 #[test]
 fn front_end_generates_rust_or_a_positioned_diagnostic() {
     let seed = setting("LANGIBLE_FUZZ_SEED", 42);
@@ -312,6 +348,7 @@ fn front_end_generates_rust_or_a_positioned_diagnostic() {
                     source
                 }
             };
+            check_format(&source, seed, i + 1);
             if check(&source, seed, i + 1) {
                 accepted += 1;
             }
