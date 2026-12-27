@@ -240,6 +240,30 @@ fn check_duplicate_keys(entries: &[(TypedExpression, TypedExpression)]) -> Resul
     Ok(())
 }
 
+fn dictionary_key_type(key: &TypedExpression) -> Result<KeyType, Diagnostic> {
+    match key.kind {
+        Type::Text => Ok(KeyType::Text),
+        Type::Integer => Ok(KeyType::Integer),
+        Type::List(_) | Type::Boolean | Type::Dictionary(..) | Type::Record(_) => Err(
+            Diagnostic::syntax(key.position, "dictionary keys must be Text or Integer"),
+        ),
+    }
+}
+
+fn dictionary_value_type(value: &TypedExpression) -> Result<ValueType, Diagnostic> {
+    match value.kind {
+        Type::Text => Ok(ValueType::Text),
+        Type::Integer => Ok(ValueType::Integer),
+        Type::Boolean => Ok(ValueType::Boolean),
+        Type::List(item) => Ok(ValueType::List(item)),
+        Type::Record(id) => Ok(ValueType::Record(id)),
+        Type::Dictionary(..) => Err(Diagnostic::syntax(
+            value.position,
+            "nested dictionaries are not supported",
+        )),
+    }
+}
+
 fn always_returns(statements: &[ValidatedStatement]) -> bool {
     statements.iter().any(|statement| match statement {
         ValidatedStatement::Return(_) => true,
@@ -388,6 +412,7 @@ impl Validator {
             })
     }
 
+    #[inline(never)]
     fn record_value(
         &mut self,
         id: RecordId,
@@ -398,17 +423,40 @@ impl Validator {
         let mut typed = Vec::with_capacity(values.len());
         let mut given = vec![false; self.record(id).fields.len()];
         for (name, value) in values {
-            let (field, field_type) = self.field_of(kind, position, &name)?;
-            if std::mem::replace(&mut given[field.0], true) {
-                return Err(Diagnostic::syntax(
-                    name.position,
-                    format!("field '{}' already has a value", name.text),
-                ));
-            }
+            let (field, field_type) = self.unset_field(kind, position, &name, &mut given)?;
             let value = self.expression(value)?;
             self.require_type(&value, field_type)?;
             typed.push((field, value));
         }
+        self.require_all_fields(id, &given, position)?;
+        Ok((Value::Record(typed), kind))
+    }
+
+    #[inline(never)]
+    fn unset_field(
+        &self,
+        kind: Type,
+        position: Position,
+        name: &Name,
+        given: &mut [bool],
+    ) -> Result<(FieldId, Type), Diagnostic> {
+        let (field, field_type) = self.field_of(kind, position, name)?;
+        if std::mem::replace(&mut given[field.0], true) {
+            return Err(Diagnostic::syntax(
+                name.position,
+                format!("field '{}' already has a value", name.text),
+            ));
+        }
+        Ok((field, field_type))
+    }
+
+    #[inline(never)]
+    fn require_all_fields(
+        &self,
+        id: RecordId,
+        given: &[bool],
+        position: Position,
+    ) -> Result<(), Diagnostic> {
         if let Some(missing) = given.iter().position(|given| !given) {
             let record = self.record(id);
             return Err(Diagnostic::syntax(
@@ -419,11 +467,16 @@ impl Validator {
                 ),
             ));
         }
-        Ok((Value::Record(typed), kind))
+        Ok(())
     }
 
-    fn field_read(&mut self, name: Name, source: Expression) -> Result<(Value, Type), Diagnostic> {
-        let source = Box::new(self.expression(source)?);
+    #[inline(never)]
+    fn field_read(
+        &mut self,
+        name: Name,
+        source: Box<Expression>,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let source = self.boxed_expression(source)?;
         let (field, kind) = self.field_of(source.kind, source.position, &name)?;
         Ok((Value::Field { source, field }, kind))
     }
@@ -537,48 +590,18 @@ impl Validator {
         result
     }
 
+    #[inline(never)]
     fn dictionary(
         &mut self,
         entries: Vec<(Expression, Expression)>,
     ) -> Result<(Value, Type), Diagnostic> {
         let mut typed = Vec::with_capacity(entries.len());
-        let mut entries = entries.into_iter();
-        let (key, value) = entries
-            .next()
-            .expect("untyped dictionary literals contain at least one entry");
-        let key = self.expression(key)?;
-        let key_type = match key.kind {
-            Type::Text => KeyType::Text,
-            Type::Integer => KeyType::Integer,
-            Type::List(_) | Type::Boolean | Type::Dictionary(..) | Type::Record(_) => {
-                return Err(Diagnostic::syntax(
-                    key.position,
-                    "dictionary keys must be Text or Integer",
-                ));
-            }
-        };
-        let value = self.expression(value)?;
-        let value_type = match value.kind {
-            Type::Text => ValueType::Text,
-            Type::Integer => ValueType::Integer,
-            Type::Boolean => ValueType::Boolean,
-            Type::List(item) => ValueType::List(item),
-            Type::Record(id) => ValueType::Record(id),
-            Type::Dictionary(..) => {
-                return Err(Diagnostic::syntax(
-                    value.position,
-                    "nested dictionaries are not supported",
-                ));
-            }
-        };
-        typed.push((key, value));
+        let mut types = None;
         for (key, value) in entries {
-            let key = self.expression(key)?;
-            self.require_type(&key, key_type.kind())?;
-            let value = self.expression(value)?;
-            self.require_type(&value, value_type.kind())?;
-            typed.push((key, value));
+            typed.push(self.dictionary_entry(key, value, &mut types)?);
         }
+        let (key_type, value_type) =
+            types.expect("untyped dictionary literals contain at least one entry");
         check_duplicate_keys(&typed)?;
         Ok((
             Value::Dictionary(typed),
@@ -586,19 +609,43 @@ impl Validator {
         ))
     }
 
+    #[inline(never)]
+    fn dictionary_entry(
+        &mut self,
+        key: Expression,
+        value: Expression,
+        types: &mut Option<(KeyType, ValueType)>,
+    ) -> Result<(TypedExpression, TypedExpression), Diagnostic> {
+        let key = self.expression(key)?;
+        let key_type = match types {
+            Some((key_type, _)) => {
+                self.require_type(&key, key_type.kind())?;
+                *key_type
+            }
+            None => dictionary_key_type(&key)?,
+        };
+        let value = self.expression(value)?;
+        match types {
+            Some((_, value_type)) => self.require_type(&value, value_type.kind())?,
+            None => *types = Some((key_type, dictionary_value_type(&value)?)),
+        }
+        Ok((key, value))
+    }
+
+    #[inline(never)]
     fn dictionary_update(
         &mut self,
-        source: Expression,
-        key: Expression,
+        source: Box<Expression>,
+        key: Box<Expression>,
         operation: Update<Expression>,
     ) -> Result<(Value, Type), Diagnostic> {
-        let source = Box::new(self.expression(source)?);
+        let source = self.boxed_expression(source)?;
         let kind = source.kind;
         let (key_type, value_type) = self.dictionary_types(&source)?;
         let key = self.checked_operand(key, key_type)?;
         let operation = match operation {
-            Update::Add(value) => Update::Add(self.checked_operand(*value, value_type)?),
-            Update::Change(value) => Update::Change(self.checked_operand(*value, value_type)?),
+            Update::Add(value) => Update::Add(self.checked_operand(value, value_type)?),
+            Update::Change(value) => Update::Change(self.checked_operand(value, value_type)?),
             Update::Remove => Update::Remove,
         };
         Ok((
@@ -611,25 +658,27 @@ impl Validator {
         ))
     }
 
+    #[inline(never)]
     fn membership(
         &mut self,
-        source: Expression,
-        key: Expression,
+        source: Box<Expression>,
+        key: Box<Expression>,
     ) -> Result<(Value, Type), Diagnostic> {
-        let source = Box::new(self.expression(source)?);
+        let source = self.boxed_expression(source)?;
         let (key_type, _) = self.dictionary_types(&source)?;
         let key = self.checked_operand(key, key_type)?;
         Ok((Value::HasKey { source, key }, Type::Boolean))
     }
 
+    #[inline(never)]
     fn dictionary_lookup(
         &mut self,
-        key: Expression,
-        source: Expression,
-        fallback: Expression,
+        key: Box<Expression>,
+        source: Box<Expression>,
+        fallback: Box<Expression>,
     ) -> Result<(Value, Type), Diagnostic> {
-        let key = Box::new(self.expression(key)?);
-        let source = Box::new(self.expression(source)?);
+        let key = self.boxed_expression(key)?;
+        let source = self.boxed_expression(source)?;
         let (key_type, value_type) = self.dictionary_types(&source)?;
         self.require_type(&key, key_type)?;
         let fallback = self.checked_operand(fallback, value_type)?;
@@ -643,15 +692,17 @@ impl Validator {
         ))
     }
 
+    #[inline(never)]
     fn list_operand(
         &mut self,
-        source: Expression,
+        source: Box<Expression>,
     ) -> Result<(Box<TypedExpression>, ItemType), Diagnostic> {
-        let source = self.expression(source)?;
+        let source = self.boxed_expression(source)?;
         let item = self.list_item_type(&source)?;
-        Ok((Box::new(source), item))
+        Ok((source, item))
     }
 
+    #[inline(never)]
     fn list(&mut self, items: Vec<Expression>) -> Result<(Value, Type), Diagnostic> {
         let mut values = Vec::with_capacity(items.len());
         let mut item_type = ItemType::Integer;
@@ -672,12 +723,13 @@ impl Validator {
         Ok((Value::List(values), Type::List(item_type)))
     }
 
+    #[inline(never)]
     fn length(
         &mut self,
-        source: Expression,
+        source: Box<Expression>,
         position: Position,
     ) -> Result<(Value, Type), Diagnostic> {
-        let source = Box::new(self.expression(source)?);
+        let source = self.boxed_expression(source)?;
         if let Type::Record(_) = source.kind {
             let name = Name {
                 text: String::from("length"),
@@ -690,28 +742,35 @@ impl Validator {
         Ok((Value::ListLength(source), Type::Integer))
     }
 
+    #[inline(never)]
     fn list_item(
         &mut self,
-        index: Expression,
-        source: Expression,
+        index: Box<Expression>,
+        source: Box<Expression>,
     ) -> Result<(Value, Type), Diagnostic> {
         let index = self.checked_operand(index, Type::Integer)?;
         let (source, item) = self.list_operand(source)?;
         Ok((Value::ListItem { index, source }, item.kind()))
     }
 
-    fn end_item(&mut self, end: ListEnd, source: Expression) -> Result<(Value, Type), Diagnostic> {
+    #[inline(never)]
+    fn end_item(
+        &mut self,
+        end: ListEnd,
+        source: Box<Expression>,
+    ) -> Result<(Value, Type), Diagnostic> {
         let (source, item) = self.list_operand(source)?;
         Ok((Value::EndItem { end, source }, item.kind()))
     }
 
+    #[inline(never)]
     fn list_append(
         &mut self,
-        source: Expression,
-        value: Expression,
+        source: Box<Expression>,
+        value: Box<Expression>,
         position: Position,
     ) -> Result<(Value, Type), Diagnostic> {
-        let source = Box::new(self.expression(source)?);
+        let source = self.boxed_expression(source)?;
         if let Type::Dictionary(..) = source.kind {
             return Err(Diagnostic::syntax(
                 position,
@@ -724,9 +783,10 @@ impl Validator {
         Ok((Value::Append { source, value }, kind))
     }
 
+    #[inline(never)]
     fn list_removal(
         &mut self,
-        source: Expression,
+        source: Box<Expression>,
         end: ListEnd,
     ) -> Result<(Value, Type), Diagnostic> {
         let (source, _) = self.list_operand(source)?;
@@ -734,74 +794,20 @@ impl Validator {
         Ok((Value::RemoveEnd { source, end }, kind))
     }
 
+    #[inline(never)]
     fn checked_operand(
         &mut self,
-        operand: Expression,
+        operand: Box<Expression>,
         kind: Type,
     ) -> Result<Box<TypedExpression>, Diagnostic> {
-        let operand = self.expression(operand)?;
+        let operand = self.boxed_expression(operand)?;
         self.require_type(&operand, kind)?;
-        Ok(Box::new(operand))
+        Ok(operand)
     }
 
     fn expression(&mut self, expression: Expression) -> Result<TypedExpression, Diagnostic> {
         let position = expression.position;
-        let (value, kind) = match expression.kind {
-            ExpressionKind::Text(text) => (Value::Text(text), Type::Text),
-            ExpressionKind::Integer(number) => (Value::Integer(number), Type::Integer),
-            ExpressionKind::Boolean(value) => (Value::Boolean(value), Type::Boolean),
-            ExpressionKind::EmptyList(item) => (Value::List(Vec::new()), Type::List(item)),
-            ExpressionKind::EmptyDictionary(key, value) => {
-                (Value::Dictionary(Vec::new()), Type::Dictionary(key, value))
-            }
-            ExpressionKind::Dictionary(entries) => self.dictionary(entries)?,
-            ExpressionKind::Lookup {
-                key,
-                source,
-                fallback,
-            } => self.dictionary_lookup(*key, *source, *fallback)?,
-            ExpressionKind::HasKey { source, key } => self.membership(*source, *key)?,
-            ExpressionKind::Update {
-                source,
-                key,
-                operation,
-            } => self.dictionary_update(*source, *key, operation)?,
-            ExpressionKind::Name(name) => {
-                let binding = self.lookup(&name)?;
-                (Value::Binding(binding.id), binding.kind)
-            }
-            ExpressionKind::List(items) => self.list(items)?,
-            ExpressionKind::ListLength(source) => self.length(*source, position)?,
-            ExpressionKind::ListItem { index, source } => self.list_item(*index, *source)?,
-            ExpressionKind::EndItem { end, source } => self.end_item(end, *source)?,
-            ExpressionKind::Append { source, value } => {
-                self.list_append(*source, *value, position)?
-            }
-            ExpressionKind::RemoveEnd { source, end } => self.list_removal(*source, end)?,
-            ExpressionKind::Negate(value) => (
-                Value::Negate(self.checked_operand(*value, Type::Integer)?),
-                Type::Integer,
-            ),
-            ExpressionKind::Not(value) => (
-                Value::Not(self.checked_operand(*value, Type::Boolean)?),
-                Type::Boolean,
-            ),
-            ExpressionKind::Binary {
-                left,
-                operator,
-                right,
-            } => self.binary(*left, operator, *right, position)?,
-            ExpressionKind::Call { name, arguments } => self.call(name, arguments)?,
-            ExpressionKind::Record { record, values } => {
-                self.record_value(record, values, position)?
-            }
-            ExpressionKind::Field { name, source } => self.field_read(name, *source)?,
-            ExpressionKind::Collection {
-                item,
-                source,
-                stages,
-            } => self.collection(item, *source, stages)?,
-        };
+        let (value, kind) = self.value(expression.kind, position)?;
         Ok(TypedExpression {
             value,
             kind,
@@ -809,6 +815,84 @@ impl Validator {
         })
     }
 
+    fn value(
+        &mut self,
+        kind: ExpressionKind,
+        position: Position,
+    ) -> Result<(Value, Type), Diagnostic> {
+        match kind {
+            ExpressionKind::Text(text) => Ok((Value::Text(text), Type::Text)),
+            ExpressionKind::Integer(number) => Ok((Value::Integer(number), Type::Integer)),
+            ExpressionKind::Boolean(value) => Ok((Value::Boolean(value), Type::Boolean)),
+            ExpressionKind::EmptyList(item) => Ok((Value::List(Vec::new()), Type::List(item))),
+            ExpressionKind::EmptyDictionary(key, value) => {
+                Ok((Value::Dictionary(Vec::new()), Type::Dictionary(key, value)))
+            }
+            ExpressionKind::Dictionary(entries) => self.dictionary(entries),
+            ExpressionKind::Lookup {
+                key,
+                source,
+                fallback,
+            } => self.dictionary_lookup(key, source, fallback),
+            ExpressionKind::HasKey { source, key } => self.membership(source, key),
+            ExpressionKind::Update {
+                source,
+                key,
+                operation,
+            } => self.dictionary_update(source, key, operation),
+            ExpressionKind::Name(name) => self.binding_read(name),
+            ExpressionKind::List(items) => self.list(items),
+            ExpressionKind::ListLength(source) => self.length(source, position),
+            ExpressionKind::ListItem { index, source } => self.list_item(index, source),
+            ExpressionKind::EndItem { end, source } => self.end_item(end, source),
+            ExpressionKind::Append { source, value } => self.list_append(source, value, position),
+            ExpressionKind::RemoveEnd { source, end } => self.list_removal(source, end),
+            ExpressionKind::Negate(operand) => self.negation(operand),
+            ExpressionKind::Not(operand) => self.inversion(operand),
+            ExpressionKind::Binary {
+                left,
+                operator,
+                right,
+            } => self.binary(left, operator, right, position),
+            ExpressionKind::Call { name, arguments } => self.call(name, arguments),
+            ExpressionKind::Record { record, values } => {
+                self.record_value(record, values, position)
+            }
+            ExpressionKind::Field { name, source } => self.field_read(name, source),
+            ExpressionKind::Collection {
+                item,
+                source,
+                stages,
+            } => self.collection(item, source, stages),
+        }
+    }
+
+    #[inline(never)]
+    fn binding_read(&mut self, name: Name) -> Result<(Value, Type), Diagnostic> {
+        let binding = self.lookup(&name)?;
+        Ok((Value::Binding(binding.id), binding.kind))
+    }
+
+    #[inline(never)]
+    fn negation(&mut self, operand: Box<Expression>) -> Result<(Value, Type), Diagnostic> {
+        let operand = self.checked_operand(operand, Type::Integer)?;
+        Ok((Value::Negate(operand), Type::Integer))
+    }
+
+    #[inline(never)]
+    fn inversion(&mut self, operand: Box<Expression>) -> Result<(Value, Type), Diagnostic> {
+        let operand = self.checked_operand(operand, Type::Boolean)?;
+        Ok((Value::Not(operand), Type::Boolean))
+    }
+
+    fn boxed_expression(
+        &mut self,
+        expression: Box<Expression>,
+    ) -> Result<Box<TypedExpression>, Diagnostic> {
+        self.expression(*expression).map(Box::new)
+    }
+
+    #[inline(never)]
     fn call(
         &mut self,
         name: Name,
@@ -842,11 +926,12 @@ impl Validator {
         ))
     }
 
+    #[inline(never)]
     fn binary(
         &mut self,
-        left: Expression,
+        left: Box<Expression>,
         operator: BinaryOperator,
-        right: Expression,
+        right: Box<Expression>,
         position: Position,
     ) -> Result<(Value, Type), Diagnostic> {
         let (operand, result) = match operator {
@@ -876,15 +961,16 @@ impl Validator {
         ))
     }
 
+    #[inline(never)]
     fn equality(
         &mut self,
-        left: Expression,
+        left: Box<Expression>,
         operator: BinaryOperator,
-        right: Expression,
+        right: Box<Expression>,
         position: Position,
     ) -> Result<(Value, Type), Diagnostic> {
-        let left = Box::new(self.expression(left)?);
-        let right = Box::new(self.expression(right)?);
+        let left = self.boxed_expression(left)?;
+        let right = self.boxed_expression(right)?;
         let comparable = |kind: Type| matches!(kind, Type::Integer | Type::Text | Type::Boolean);
         if !comparable(left.kind) || !comparable(right.kind) {
             return Err(Diagnostic::syntax(
@@ -916,13 +1002,14 @@ impl Validator {
         ))
     }
 
+    #[inline(never)]
     fn collection(
         &mut self,
         item: Name,
-        source: Expression,
+        source: Box<Expression>,
         stages: Vec<Stage>,
     ) -> Result<(Value, Type), Diagnostic> {
-        let source = self.expression(source)?;
+        let source = self.boxed_expression(source)?;
         self.require_type(&source, Type::List(ItemType::Integer))?;
         self.require_available(&item)?;
         let id = self.allocate_id();
@@ -933,35 +1020,60 @@ impl Validator {
         };
         let mut typed_stages = Vec::with_capacity(stages.len());
         for stage in stages {
-            let item_scope = HashMap::from([(item.text.clone(), item_binding)]);
-            let typed = match stage {
-                Stage::Keep(expression) => {
-                    let value = self.scoped(item_scope, |this| this.expression(expression))?;
-                    self.require_type(&value, Type::Boolean)?;
-                    TypedStage::Keep(value)
-                }
-                Stage::Transform(expression) => {
-                    let value = self.scoped(item_scope, |this| this.expression(expression))?;
-                    self.require_type(&value, Type::Integer)?;
-                    TypedStage::Transform(value)
-                }
-                Stage::Take { count, position } => {
-                    let count = self.expression(count)?;
-                    self.require_type(&count, Type::Integer)?;
-                    TypedStage::Take { count, position }
-                }
-                Stage::Sort => TypedStage::Sort,
-            };
-            typed_stages.push(typed);
+            typed_stages.push(self.stage(&item.text, item_binding, stage)?);
         }
         Ok((
             Value::Collection {
                 item: id,
-                source: Box::new(source),
+                source,
                 stages: typed_stages,
             },
             Type::List(ItemType::Integer),
         ))
+    }
+
+    #[inline(never)]
+    fn stage(
+        &mut self,
+        item: &str,
+        binding: Binding,
+        stage: Stage,
+    ) -> Result<TypedStage, Diagnostic> {
+        match stage {
+            Stage::Keep(expression) => self
+                .item_expression(item, binding, expression, Type::Boolean)
+                .map(TypedStage::Keep),
+            Stage::Transform(expression) => self
+                .item_expression(item, binding, expression, Type::Integer)
+                .map(TypedStage::Transform),
+            Stage::Take { count, position } => self.take_stage(count, position),
+            Stage::Sort => Ok(TypedStage::Sort),
+        }
+    }
+
+    #[inline(never)]
+    fn item_expression(
+        &mut self,
+        item: &str,
+        binding: Binding,
+        expression: Expression,
+        kind: Type,
+    ) -> Result<TypedExpression, Diagnostic> {
+        let item_scope = HashMap::from([(item.to_owned(), binding)]);
+        let value = self.scoped(item_scope, |this| this.expression(expression))?;
+        self.require_type(&value, kind)?;
+        Ok(value)
+    }
+
+    #[inline(never)]
+    fn take_stage(
+        &mut self,
+        count: Expression,
+        position: Position,
+    ) -> Result<TypedStage, Diagnostic> {
+        let count = self.expression(count)?;
+        self.require_type(&count, Type::Integer)?;
+        Ok(TypedStage::Take { count, position })
     }
 
     fn condition(&mut self, condition: Expression) -> Result<TypedExpression, Diagnostic> {
@@ -978,10 +1090,11 @@ impl Validator {
         &mut self,
         statements: Vec<Statement>,
     ) -> Result<Vec<ValidatedStatement>, Diagnostic> {
-        statements
-            .into_iter()
-            .map(|statement| self.statement(statement))
-            .collect()
+        let mut validated = Vec::with_capacity(statements.len());
+        for statement in statements {
+            validated.push(self.statement(statement)?);
+        }
+        Ok(validated)
     }
 
     fn read(
@@ -1019,7 +1132,7 @@ impl Validator {
                 })
             }
             Input::File(path) => {
-                let path = self.checked_operand(*path, Type::Text)?;
+                let path = self.checked_operand(path, Type::Text)?;
                 if kind != Type::Dictionary(KeyType::Text, ValueType::Integer) {
                     return Err(Diagnostic::syntax(
                         type_position,
@@ -1041,92 +1154,23 @@ impl Validator {
                 kind,
                 type_position,
             } => self.read(position, name, input, kind, type_position),
-            Statement::Declare { kind, name, value } => {
-                self.require_available(&name)?;
-                let value = self.expression(value)?;
-                let id = self.declare(name, kind, value.kind)?;
-                Ok(ValidatedStatement::Declare { id, value })
-            }
-            Statement::Set { name, value } => {
-                let binding = self.updatable(&name)?;
-                let value = self.expression(value)?;
-                self.require_type(&value, binding.kind)?;
-                Ok(ValidatedStatement::Set {
-                    id: binding.id,
-                    value,
-                })
-            }
+            Statement::Declare { kind, name, value } => self.declaration(kind, name, value),
+            Statement::Set { name, value } => self.update_binding(name, value),
             Statement::SetField(update) => self.update_field(*update),
-            Statement::Show(value) => Ok(ValidatedStatement::Show(self.expression(value)?)),
+            Statement::Show(value) => self.show(value),
             Statement::If {
                 branches,
                 else_body,
-            } => {
-                let mut validated = Vec::with_capacity(branches.len());
-                for Branch { condition, body } in branches {
-                    validated.push(ValidatedBranch {
-                        condition: self.condition(condition)?,
-                        body: self.block(body)?,
-                    });
-                }
-                let else_body = else_body.map(|body| self.block(body)).transpose()?;
-                Ok(ValidatedStatement::If {
-                    branches: validated,
-                    else_body,
-                })
-            }
-            Statement::While { condition, body } => Ok(ValidatedStatement::While {
-                condition: self.condition(condition)?,
-                body: self.block(body)?,
-            }),
-            Statement::Repeat { count, body } => {
-                let count = self.expression(count)?;
-                self.require_type(&count, Type::Integer)?;
-                Ok(ValidatedStatement::Repeat {
-                    count,
-                    body: self.block(body)?,
-                })
-            }
+            } => self.if_statement(branches, else_body),
+            Statement::While { condition, body } => self.while_statement(condition, body),
+            Statement::Repeat { count, body } => self.repeat_statement(count, body),
             Statement::ForEach {
                 item,
                 value,
                 source,
                 body,
-            } => {
-                let source = self.expression(source)?;
-                self.scoped(HashMap::new(), |this| {
-                    let (item, value) = if let Some(value) = value {
-                        let (key_type, value_type) = this.dictionary_types(&source)?;
-                        (
-                            this.declare(item, BindingKind::Fixed, key_type)?,
-                            Some(this.declare(value, BindingKind::Fixed, value_type)?),
-                        )
-                    } else {
-                        let item_type = this.list_item_type(&source)?;
-                        (
-                            this.declare(item, BindingKind::Fixed, item_type.kind())?,
-                            None,
-                        )
-                    };
-                    Ok(ValidatedStatement::ForEach {
-                        item,
-                        value,
-                        source,
-                        body: this.statements(body)?,
-                    })
-                })
-            }
-            Statement::Return(value) => {
-                let value = self.expression(value)?;
-                let Some(result) = self.result else {
-                    return Err(Diagnostic::syntax(
-                        value.position,
-                        "return is only allowed inside a function",
-                    ));
-                };
-                self.require_type(&value, result)?;
-                Ok(ValidatedStatement::Return(value))
-            }
+            } => self.for_statement(item, value, source, body),
+            Statement::Return(value) => self.return_statement(value),
             Statement::Function(function) => Err(Diagnostic::syntax(
                 function.name.position,
                 "functions can only be declared at top level",
@@ -1136,6 +1180,144 @@ impl Validator {
                 "records can only be declared at top level",
             )),
         }
+    }
+
+    #[inline(never)]
+    fn declaration(
+        &mut self,
+        kind: BindingKind,
+        name: Name,
+        value: Expression,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        self.require_available(&name)?;
+        let value = self.expression(value)?;
+        let id = self.declare(name, kind, value.kind)?;
+        Ok(ValidatedStatement::Declare { id, value })
+    }
+
+    #[inline(never)]
+    fn update_binding(
+        &mut self,
+        name: Name,
+        value: Expression,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        let binding = self.updatable(&name)?;
+        let value = self.expression(value)?;
+        self.require_type(&value, binding.kind)?;
+        Ok(ValidatedStatement::Set {
+            id: binding.id,
+            value,
+        })
+    }
+
+    #[inline(never)]
+    fn show(&mut self, value: Expression) -> Result<ValidatedStatement, Diagnostic> {
+        Ok(ValidatedStatement::Show(self.expression(value)?))
+    }
+
+    #[inline(never)]
+    fn if_statement(
+        &mut self,
+        branches: Vec<Branch>,
+        else_body: Option<Vec<Statement>>,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        let mut validated = Vec::with_capacity(branches.len());
+        for branch in branches {
+            validated.push(self.branch(branch)?);
+        }
+        let else_body = match else_body {
+            Some(body) => Some(self.block(body)?),
+            None => None,
+        };
+        Ok(ValidatedStatement::If {
+            branches: validated,
+            else_body,
+        })
+    }
+
+    #[inline(never)]
+    fn branch(&mut self, branch: Branch) -> Result<ValidatedBranch, Diagnostic> {
+        Ok(ValidatedBranch {
+            condition: self.condition(branch.condition)?,
+            body: self.block(branch.body)?,
+        })
+    }
+
+    #[inline(never)]
+    fn while_statement(
+        &mut self,
+        condition: Expression,
+        body: Vec<Statement>,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        Ok(ValidatedStatement::While {
+            condition: self.condition(condition)?,
+            body: self.block(body)?,
+        })
+    }
+
+    #[inline(never)]
+    fn repeat_statement(
+        &mut self,
+        count: Expression,
+        body: Vec<Statement>,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        let count = self.expression(count)?;
+        self.require_type(&count, Type::Integer)?;
+        Ok(ValidatedStatement::Repeat {
+            count,
+            body: self.block(body)?,
+        })
+    }
+
+    #[inline(never)]
+    fn for_statement(
+        &mut self,
+        item: Name,
+        value: Option<Name>,
+        source: Expression,
+        body: Vec<Statement>,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        let source = self.expression(source)?;
+        self.scoped(HashMap::new(), |this| {
+            let (item, value) = this.loop_bindings(item, value, &source)?;
+            Ok(ValidatedStatement::ForEach {
+                item,
+                value,
+                source,
+                body: this.statements(body)?,
+            })
+        })
+    }
+
+    #[inline(never)]
+    fn loop_bindings(
+        &mut self,
+        item: Name,
+        value: Option<Name>,
+        source: &TypedExpression,
+    ) -> Result<(BindingId, Option<BindingId>), Diagnostic> {
+        let Some(value) = value else {
+            let item_type = self.list_item_type(source)?;
+            let item = self.declare(item, BindingKind::Fixed, item_type.kind())?;
+            return Ok((item, None));
+        };
+        let (key_type, value_type) = self.dictionary_types(source)?;
+        let item = self.declare(item, BindingKind::Fixed, key_type)?;
+        let value = self.declare(value, BindingKind::Fixed, value_type)?;
+        Ok((item, Some(value)))
+    }
+
+    #[inline(never)]
+    fn return_statement(&mut self, value: Expression) -> Result<ValidatedStatement, Diagnostic> {
+        let value = self.expression(value)?;
+        let Some(result) = self.result else {
+            return Err(Diagnostic::syntax(
+                value.position,
+                "return is only allowed inside a function",
+            ));
+        };
+        self.require_type(&value, result)?;
+        Ok(ValidatedStatement::Return(value))
     }
 
     fn function(&mut self, function: Function) -> Result<ValidatedFunction, Diagnostic> {
