@@ -64,7 +64,7 @@ listing it as supported.
 
 ## 4. Model larger programs and typed errors
 
-[Named records](specs/records.md) are implemented. Settle the drafts for
+[Named records](specs/records.md) are implemented. Implement the approved contracts for
 [modules](specs/modules.md) and [recoverable errors](specs/recoverable-errors.md),
 and draft variants. Add generic types and functions when a concrete reuse case calls for
 them. Extend the grammar and semantic specification with each accepted slice.
