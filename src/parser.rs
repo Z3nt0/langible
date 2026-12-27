@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, Field, FieldUpdate,
-    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name,
+    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Mark, Name,
     Parameter, Program, Read, Record, RecordId, Stage, Statement, Try, TryBlock, TryHeader, Type,
     Update, Use, ValueType,
 };
@@ -608,6 +608,7 @@ impl Parser<'_> {
     ) -> Result<Expression, Diagnostic> {
         self.open_division(&name)?;
         let arguments = self.arguments(nesting)?;
+        reject_marks(&name, &arguments)?;
         Expression::new(division(name, arguments, position)?, position)
     }
 
@@ -1240,11 +1241,47 @@ impl Parser<'_> {
             return Ok(arguments);
         }
         loop {
-            arguments.push(self.expression(0, nesting + 1)?);
+            arguments.push(match self.argument_mark() {
+                Some(mark) => self.marked_name(mark)?,
+                None => self.expression(0, nesting + 1)?,
+            });
             if self.closes_values("expected ',' or ')' after call argument")? {
                 return Ok(arguments);
             }
         }
+    }
+
+    fn argument_mark(&self) -> Option<Mark> {
+        let mark = self.front_word().and_then(mark_word)?;
+        let begins_value = match self.tokens.get(1).map(|token| &token.kind) {
+            Some(TokenKind::Word(word)) => begins_value(word) || self.ends_argument(2),
+            Some(
+                TokenKind::Text(_) | TokenKind::Integer(_) | TokenKind::Symbol(Symbol::OpenBracket),
+            ) => true,
+            Some(TokenKind::Symbol(_) | TokenKind::Newline | TokenKind::EndOfFile) | None => false,
+        };
+        begins_value.then_some(mark)
+    }
+
+    fn ends_argument(&self, offset: usize) -> bool {
+        self.tokens
+            .iter()
+            .skip(offset)
+            .map(|token| &token.kind)
+            .find(|kind| !matches!(kind, TokenKind::Newline))
+            .is_some_and(|kind| {
+                matches!(kind, TokenKind::Symbol(Symbol::Comma | Symbol::CloseParen))
+            })
+    }
+
+    #[inline(never)]
+    fn marked_name(&mut self, mark: Mark) -> Result<Expression, Diagnostic> {
+        let position = self.take()?.position;
+        if self.front_word().is_none_or(is_reserved) || !self.ends_argument(1) {
+            return Err(mark.needs_name(position));
+        }
+        let name = self.name()?;
+        Expression::new(ExpressionKind::Marked(mark, name), position)
     }
 
     #[inline(never)]
@@ -1605,15 +1642,7 @@ impl Parser<'_> {
         let mut parameters = Vec::new();
         if !self.at_symbol(Symbol::CloseParen) {
             loop {
-                let name = self.name()?;
-                self.require_symbol(
-                    Symbol::Colon,
-                    "expected ':' and a type after parameter name",
-                )?;
-                parameters.push(Parameter {
-                    name,
-                    kind: self.type_name()?,
-                });
+                parameters.push(self.parameter()?);
                 if !self.at_symbol(Symbol::Comma) {
                     break;
                 }
@@ -1645,6 +1674,30 @@ impl Parser<'_> {
             failure,
             body,
         }))
+    }
+
+    fn parameter(&mut self) -> Result<Parameter, Diagnostic> {
+        let marked = matches!(
+            self.tokens.get(1).map(|token| &token.kind),
+            Some(TokenKind::Word(_))
+        ) && matches!(
+            self.tokens.get(2).map(|token| &token.kind),
+            Some(TokenKind::Symbol(Symbol::Colon))
+        );
+        let mark = match self.front_word().and_then(mark_word).filter(|_| marked) {
+            Some(mark) => Some((mark, self.take()?.position)),
+            None => None,
+        };
+        let name = self.name()?;
+        self.require_symbol(
+            Symbol::Colon,
+            "expected ':' and a type after parameter name",
+        )?;
+        Ok(Parameter {
+            mark,
+            name,
+            kind: self.type_name()?,
+        })
     }
 
     fn failure_clause(&mut self) -> Result<Option<RecordId>, Diagnostic> {
@@ -2412,6 +2465,23 @@ fn list_append(
     )
 }
 
+fn mark_word(word: &str) -> Option<Mark> {
+    match word {
+        "change" => Some(Mark::Change),
+        _ => None,
+    }
+}
+
+#[inline(never)]
+fn reject_marks(function: &str, arguments: &[Expression]) -> Result<(), Diagnostic> {
+    for argument in arguments {
+        if let ExpressionKind::Marked(mark, _) = argument.kind {
+            return Err(mark.unwanted_by(function, argument.position));
+        }
+    }
+    Ok(())
+}
+
 fn is_reserved(word: &str) -> bool {
     matches!(
         word,
@@ -2440,6 +2510,10 @@ fn continues_after_name(word: &str) -> bool {
         word,
         "is" | "in" | "as" | "of" | "adding" | "changing" | "removing" | "otherwise"
     ) || (is_reserved(word) && !is_division(word))
+}
+
+fn begins_value(word: &str) -> bool {
+    matches!(word, "true" | "false" | "not") || (word != "has" && !continues_after_name(word))
 }
 
 fn starts_with_capital(word: &str) -> bool {

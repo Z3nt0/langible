@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 
 use crate::Position;
-use crate::ast::{BinaryOperator, ItemType, ListEnd, Record, Type, Update};
+use crate::ast::{BinaryOperator, ItemType, ListEnd, Mark, Record, Type, Update};
 use crate::prelude;
 use crate::validate::{
     Argument, BindingId, Callee, FailureExit, FieldId, FunctionId, TypedCall, TypedExpression,
-    TypedHandler, TypedStage, TypedTry, ValidatedFunction, ValidatedProgram, ValidatedStatement,
-    ValidatedTry, Value,
+    TypedHandler, TypedStage, TypedTry, ValidatedFunction, ValidatedParameter, ValidatedProgram,
+    ValidatedStatement, ValidatedTry, Value,
 };
 
 const PRELUDE: &str = r#"use std::collections::{HashMap, hash_map::Entry};
@@ -358,6 +358,7 @@ fn expression(value: &TypedExpression) -> String {
         Value::Integer(number) => integer_literal(*number),
         Value::Boolean(value) => value.to_string(),
         Value::Binding(id) => binding(value.kind, *id),
+        Value::Change { id, lent } => exclusive_reference(*id, *lent),
         Value::List(items) => list_literal(value.kind, items),
         Value::ListLength(source) => list_length(source, position),
         Value::ListItem { index, source } => list_item(index, source, position),
@@ -420,6 +421,15 @@ fn binding(kind: Type, BindingId(id): BindingId) -> String {
         format!("_binding_{id}.clone()")
     } else {
         format!("_binding_{id}")
+    }
+}
+
+#[inline(never)]
+fn exclusive_reference(BindingId(id): BindingId, lent: bool) -> String {
+    if lent {
+        format!("&mut *_binding_{id}")
+    } else {
+        format!("&mut _binding_{id}")
     }
 }
 
@@ -527,7 +537,8 @@ fn call(
 ) -> String {
     let mut values = Vec::with_capacity(arguments.len() + 1);
     for argument in arguments {
-        values.push(if is_compound(argument.kind) {
+        let borrows = is_compound(argument.kind) && !matches!(argument.value, Value::Change { .. });
+        values.push(if borrows {
             reference(argument)
         } else {
             expression(argument)
@@ -776,17 +787,30 @@ fn reference(value: &TypedExpression) -> String {
     }
 }
 
+fn collect_changes(expression: &TypedExpression, updated: &mut HashSet<BindingId>) {
+    let mut remaining = vec![expression];
+    while let Some(expression) = remaining.pop() {
+        if let Value::Change { id, .. } = expression.value {
+            updated.insert(id);
+        }
+        remaining.extend(expression.operands());
+    }
+}
+
 fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<BindingId>) {
     for statement in statements {
         match statement {
-            ValidatedStatement::Set { id, .. } | ValidatedStatement::SetField { id, .. } => {
+            ValidatedStatement::Set { id, value }
+            | ValidatedStatement::SetField { id, value, .. } => {
                 updated.insert(*id);
+                collect_changes(value, updated);
             }
             ValidatedStatement::If {
                 branches,
                 else_body,
             } => {
                 for branch in branches {
+                    collect_changes(&branch.condition, updated);
                     collect_updates(&branch.body, updated);
                 }
                 if let Some(body) = else_body {
@@ -794,20 +818,31 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
                 }
             }
             ValidatedStatement::Try(block) => {
+                for argument in &block.call.arguments {
+                    collect_changes(argument, updated);
+                }
                 collect_updates(&block.success, updated);
                 collect_updates(&block.failure, updated);
             }
-            ValidatedStatement::While { body, .. }
-            | ValidatedStatement::Repeat { body, .. }
-            | ValidatedStatement::ForEach { body, .. } => {
+            ValidatedStatement::While {
+                condition: value,
+                body,
+            }
+            | ValidatedStatement::Repeat { count: value, body }
+            | ValidatedStatement::ForEach {
+                source: value,
+                body,
+                ..
+            } => {
+                collect_changes(value, updated);
                 collect_updates(body, updated);
             }
-            ValidatedStatement::ReadArgument { .. }
-            | ValidatedStatement::ReadFile { .. }
-            | ValidatedStatement::Declare { .. }
-            | ValidatedStatement::Show(_)
-            | ValidatedStatement::Return { .. }
-            | ValidatedStatement::Fail { .. } => {}
+            ValidatedStatement::ReadFile { path: value, .. } => collect_changes(value, updated),
+            ValidatedStatement::Declare { value, .. }
+            | ValidatedStatement::Show(value)
+            | ValidatedStatement::Return { value, .. }
+            | ValidatedStatement::Fail { value, .. } => collect_changes(value, updated),
+            ValidatedStatement::ReadArgument { .. } => {}
         }
     }
 }
@@ -815,38 +850,65 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
 struct Bindings {
     updated: HashSet<BindingId>,
     parameters: HashSet<BindingId>,
+    lent_for_changing: HashSet<BindingId>,
 }
 
-fn assignment(target: &str, value: &TypedExpression) -> String {
-    update_in_place(target, value).unwrap_or_else(|| format!("{target} = {};\n", expression(value)))
+struct Target {
+    name: String,
+    stored: String,
+}
+
+impl Target {
+    fn binding(id: BindingId, bindings: &Bindings) -> Self {
+        let name = format!("_binding_{}", id.0);
+        let stored = if bindings.lent_for_changing.contains(&id) {
+            format!("*{name}")
+        } else {
+            name.clone()
+        };
+        Self { name, stored }
+    }
+
+    fn field(id: BindingId, field: FieldId) -> Self {
+        let name = field_place(&format!("_binding_{}", id.0), field);
+        Self {
+            stored: name.clone(),
+            name,
+        }
+    }
+}
+
+fn assignment(target: &Target, value: &TypedExpression) -> String {
+    update_in_place(target, value)
+        .unwrap_or_else(|| format!("{} = {};\n", target.stored, expression(value)))
 }
 
 #[inline(never)]
-fn update_in_place(target: &str, value: &TypedExpression) -> Option<String> {
+fn update_in_place(Target { name, stored }: &Target, value: &TypedExpression) -> Option<String> {
     let source = match &value.value {
         Value::Update { source, .. }
         | Value::Append { source, .. }
         | Value::RemoveEnd { source, .. } => source,
         _ => return None,
     };
-    if place(source).as_deref() != Some(target) {
+    if place(source).as_deref() != Some(name) {
         return None;
     }
     let line = value.position.line;
     let column = value.position.column;
     match &value.value {
         Value::Update { key, operation, .. } => Some(format!(
-            "{{\nlet _key = {};\nlet _operation = {};\n_ngbl_update(&mut {target}, _key, _operation, {line}, {column})?;\n}}\n",
+            "{{\nlet _key = {};\nlet _operation = {};\n_ngbl_update(&mut {stored}, _key, _operation, {line}, {column})?;\n}}\n",
             expression(key),
             update_operation(operation)
         )),
         Value::Append { value: item, .. } => Some(format!(
-            "{{\nlet _value: {} = {};\n{target}.push(_value);\n}}\n",
+            "{{\nlet _value: {} = {};\n{name}.push(_value);\n}}\n",
             item.kind.rust_type(),
             expression(item)
         )),
         Value::RemoveEnd { end, .. } => Some(format!(
-            "_ngbl_remove_end(&mut {target}, {}, {line}, {column})?;\n",
+            "_ngbl_remove_end(&mut {stored}, {}, {line}, {column})?;\n",
             is_first(*end)
         )),
         _ => None,
@@ -891,11 +953,10 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
             }
             ValidatedStatement::Declare { id, value } => declaration(rust, *id, value, bindings),
             ValidatedStatement::Set { id, value } => {
-                rust.push_str(&assignment(&format!("_binding_{}", id.0), value));
+                rust.push_str(&assignment(&Target::binding(*id, bindings), value));
             }
             ValidatedStatement::SetField { id, field, value } => {
-                let target = field_place(&format!("_binding_{}", id.0), *field);
-                rust.push_str(&assignment(&target, value));
+                rust.push_str(&assignment(&Target::field(*id, *field), value));
             }
             ValidatedStatement::Show(value) => show(rust, value),
             ValidatedStatement::If {
@@ -1122,9 +1183,13 @@ fn function(rust: &mut String, function: &ValidatedFunction, bindings: &Bindings
     let mut parameters: Vec<_> = function
         .parameters
         .iter()
-        .map(|(BindingId(binding), kind)| {
-            let borrow = if is_compound(*kind) { "&" } else { "" };
-            format!("_binding_{binding}: {borrow}{}", kind.rust_type())
+        .map(|ValidatedParameter { id, kind, mark }| {
+            let borrow = match mark {
+                Some(Mark::Change) => "&mut ",
+                None if is_compound(*kind) => "&",
+                None => "",
+            };
+            format!("_binding_{}: {borrow}{}", id.0, kind.rust_type())
         })
         .collect();
     parameters.push(String::from("_depth: usize"));
@@ -1159,13 +1224,17 @@ pub(crate) fn generate(program: &ValidatedProgram) -> String {
     let mut bindings = Bindings {
         updated: HashSet::new(),
         parameters: HashSet::new(),
+        lent_for_changing: HashSet::new(),
     };
     collect_updates(&program.statements, &mut bindings.updated);
     for function in &program.functions {
         collect_updates(&function.body, &mut bindings.updated);
-        bindings
-            .parameters
-            .extend(function.parameters.iter().map(|(id, _)| *id));
+        for parameter in &function.parameters {
+            bindings.parameters.insert(parameter.id);
+            if parameter.mark == Some(Mark::Change) {
+                bindings.lent_for_changing.insert(parameter.id);
+            }
+        }
     }
     let mut helpers = [PRELUDE, INPUTS, FILE_INPUT].concat();
     let mut rust = String::new();

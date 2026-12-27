@@ -14,6 +14,33 @@ pub(crate) enum BindingKind {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Mark {
+    Change,
+}
+
+impl Mark {
+    #[inline(never)]
+    pub fn needs_name(self, position: Position) -> Diagnostic {
+        let message = match self {
+            Self::Change => {
+                "'change' needs the name of a 'var' binding; store the value with 'var' first"
+            }
+        };
+        Diagnostic::syntax(position, message)
+    }
+
+    #[inline(never)]
+    pub fn unwanted_by(self, function: &str, position: Position) -> Diagnostic {
+        let message = match self {
+            Self::Change => {
+                format!("'{function}' does not change this argument; remove 'change'")
+            }
+        };
+        Diagnostic::syntax(position, message)
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct RecordId(pub u32);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -143,6 +170,7 @@ pub(crate) enum ExpressionKind {
     Integer(i64),
     Boolean(bool),
     Name(Name),
+    Marked(Mark, Name),
     List(Vec<Expression>),
     ListLength(Box<Expression>),
     ListItem {
@@ -242,7 +270,8 @@ impl Expression {
             | ExpressionKind::Text(_)
             | ExpressionKind::Integer(_)
             | ExpressionKind::Boolean(_)
-            | ExpressionKind::Name(_) => 1,
+            | ExpressionKind::Name(_)
+            | ExpressionKind::Marked(..) => 1,
             ExpressionKind::Dictionary(entries) => {
                 entries
                     .iter()
@@ -359,6 +388,7 @@ impl Expression {
 }
 
 pub(crate) struct Parameter {
+    pub mark: Option<(Mark, Position)>,
     pub name: Name,
     pub kind: Type,
 }

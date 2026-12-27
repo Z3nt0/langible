@@ -1,10 +1,13 @@
+mod marks;
+mod operands;
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, FieldUpdate, FileId,
-    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, Module, Name, Program, Read,
-    Record, RecordId, START_FILE, Stage, Statement, Try, TryBlock, TryHeader, Update, Use,
+    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, Mark, Module, Name, Program,
+    Read, Record, RecordId, START_FILE, Stage, Statement, Try, TryBlock, TryHeader, Update, Use,
     ValueType,
 };
 use crate::{Diagnostic, Position};
@@ -37,6 +40,10 @@ pub(crate) enum Value {
     Integer(i64),
     Boolean(bool),
     Binding(BindingId),
+    Change {
+        id: BindingId,
+        lent: bool,
+    },
     List(Vec<TypedExpression>),
     ListLength(Box<TypedExpression>),
     ListItem {
@@ -193,9 +200,15 @@ pub(crate) struct ValidatedBranch {
     pub body: Vec<ValidatedStatement>,
 }
 
+pub(crate) struct ValidatedParameter {
+    pub id: BindingId,
+    pub kind: Type,
+    pub mark: Option<Mark>,
+}
+
 pub(crate) struct ValidatedFunction {
     pub id: FunctionId,
-    pub parameters: Vec<(BindingId, Type)>,
+    pub parameters: Vec<ValidatedParameter>,
     pub result: Type,
     pub failure: Option<RecordId>,
     pub body: Vec<ValidatedStatement>,
@@ -214,24 +227,38 @@ pub(crate) struct ValidatedProgram {
     pub statements: Vec<ValidatedStatement>,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Holder {
+    Name,
+    LentForLooking,
+    LentForChanging,
+}
+
 #[derive(Clone, Copy)]
 struct Binding {
     id: BindingId,
     mutability: BindingKind,
     kind: Type,
+    holder: Holder,
+}
+
+#[derive(Clone, Copy)]
+struct ParameterType {
+    kind: Type,
+    mark: Option<Mark>,
 }
 
 #[derive(Clone)]
 struct Signature {
     callee: Callee,
-    parameters: Vec<Type>,
+    parameters: Vec<ParameterType>,
     result: Type,
     failure: Option<RecordId>,
 }
 
 struct FallibleSignature {
     callee: Callee,
-    parameters: Vec<Type>,
+    parameters: Vec<ParameterType>,
     result: Type,
     failure: RecordId,
 }
@@ -258,7 +285,9 @@ struct Validator {
     functions: HashMap<String, Signature>,
     scopes: Vec<HashMap<String, Binding>>,
     enclosing: Option<Enclosing>,
-    next_id: usize,
+    names: Vec<String>,
+    mentions: HashMap<BindingId, Option<Mark>>,
+    open_stages: usize,
     next_function: usize,
 }
 
@@ -282,6 +311,7 @@ fn check_duplicate_keys(entries: &[(TypedExpression, TypedExpression)]) -> Resul
                 LiteralKey::Integer(n)
             }
             Value::Binding(_)
+            | Value::Change { .. }
             | Value::Binary { .. }
             | Value::Call { .. }
             | Value::Try(_)
@@ -604,7 +634,7 @@ impl Validator {
         } = *update;
         let binding = self.updatable(&target)?;
         let (field, kind) = self.field_of(binding.kind, target.position, &field)?;
-        let value = self.expression(value)?;
+        let value = self.whole_expression(value)?;
         self.require_type(&value, kind)?;
         Ok(ValidatedStatement::SetField {
             id: binding.id,
@@ -624,9 +654,9 @@ impl Validator {
         }
     }
 
-    fn allocate_id(&mut self) -> BindingId {
-        let id = BindingId(self.next_id);
-        self.next_id += 1;
+    fn allocate_id(&mut self, name: String) -> BindingId {
+        let id = BindingId(self.names.len());
+        self.names.push(name);
         id
     }
 
@@ -663,12 +693,23 @@ impl Validator {
         mutability: BindingKind,
         kind: Type,
     ) -> Result<BindingId, Diagnostic> {
+        self.declare_held(name, mutability, kind, Holder::Name)
+    }
+
+    fn declare_held(
+        &mut self,
+        name: Name,
+        mutability: BindingKind,
+        kind: Type,
+        holder: Holder,
+    ) -> Result<BindingId, Diagnostic> {
         self.require_available(&name)?;
-        let id = self.allocate_id();
+        let id = self.allocate_id(name.text.clone());
         let binding = Binding {
             id,
             mutability,
             kind,
+            holder,
         };
         self.scopes
             .last_mut()
@@ -923,6 +964,11 @@ impl Validator {
         Ok(operand)
     }
 
+    fn whole_expression(&mut self, expression: Expression) -> Result<TypedExpression, Diagnostic> {
+        self.mentions.clear();
+        self.expression(expression)
+    }
+
     fn expression(&mut self, expression: Expression) -> Result<TypedExpression, Diagnostic> {
         let position = expression.position;
         let (value, kind) = self.value(expression.kind, position)?;
@@ -959,6 +1005,7 @@ impl Validator {
                 operation,
             } => self.dictionary_update(source, key, operation),
             ExpressionKind::Name(name) => self.binding_read(name),
+            ExpressionKind::Marked(mark, _) => Err(mark.needs_name(position)),
             ExpressionKind::List(items) => self.list(items),
             ExpressionKind::ListLength(source) => self.length(source, position),
             ExpressionKind::ListItem { index, source } => self.list_item(index, source),
@@ -989,6 +1036,7 @@ impl Validator {
     #[inline(never)]
     fn binding_read(&mut self, name: Name) -> Result<(Value, Type), Diagnostic> {
         let binding = self.lookup(&name)?;
+        self.mention(binding.id, None, &name)?;
         Ok((Value::Binding(binding.id), binding.kind))
     }
 
@@ -1022,7 +1070,7 @@ impl Validator {
         arguments: Vec<Expression>,
     ) -> Result<(Value, Type), Diagnostic> {
         let (function, parameters, result) = self.infallible_signature(&name, arguments.len())?;
-        let arguments = self.call_arguments(arguments, parameters)?;
+        let arguments = self.call_arguments(&name, arguments, parameters)?;
         Ok((
             Value::Call {
                 function,
@@ -1037,7 +1085,7 @@ impl Validator {
         &self,
         name: &Name,
         found: usize,
-    ) -> Result<(Callee, Vec<Type>, Type), Diagnostic> {
+    ) -> Result<(Callee, Vec<ParameterType>, Type), Diagnostic> {
         let signature = self.signature(name)?;
         if signature.failure.is_some() {
             return Err(Diagnostic::syntax(
@@ -1061,14 +1109,22 @@ impl Validator {
     #[inline(never)]
     fn call_arguments(
         &mut self,
+        function: &Name,
         arguments: Vec<Expression>,
-        parameters: Vec<Type>,
+        parameters: Vec<ParameterType>,
     ) -> Result<Vec<TypedExpression>, Diagnostic> {
         let mut values = Vec::with_capacity(arguments.len());
         for (argument, parameter) in arguments.into_iter().zip(parameters) {
-            let value = self.expression(argument)?;
-            self.require_type(&value, parameter)?;
-            values.push(value);
+            values.push(match argument.kind {
+                ExpressionKind::Marked(mark, name) => {
+                    self.marked_argument(function, mark, argument.position, name, parameter)?
+                }
+                _ => {
+                    let value = self.expression(argument)?;
+                    self.require_unmarked(function, &value, parameter)?;
+                    value
+                }
+            });
         }
         Ok(values)
     }
@@ -1089,7 +1145,7 @@ impl Validator {
             handler,
         } = *attempt;
         let signature = self.fallible_signature(&function, arguments.len(), position)?;
-        let arguments = self.call_arguments(arguments, signature.parameters)?;
+        let arguments = self.call_arguments(&function, arguments, signature.parameters)?;
         let handler = match handler {
             Handler::Fallback(fallback) => {
                 TypedHandler::Fallback(self.checked_operand(fallback, signature.result)?)
@@ -1271,15 +1327,18 @@ impl Validator {
         let source = self.boxed_expression(source)?;
         self.require_type(&source, Type::List(ItemType::Integer))?;
         self.require_available(&item)?;
-        let id = self.allocate_id();
+        let id = self.allocate_id(item.text.clone());
         let item_binding = Binding {
             id,
             mutability: BindingKind::Fixed,
             kind: Type::Integer,
+            holder: Holder::Name,
         };
         let mut typed_stages = Vec::with_capacity(stages.len());
         for stage in stages {
+            self.open_stages += 1;
             typed_stages.push(self.stage(&item.text, item_binding, stage)?);
+            self.open_stages -= 1;
         }
         Ok((
             Value::Collection {
@@ -1336,7 +1395,7 @@ impl Validator {
     }
 
     fn condition(&mut self, condition: Expression) -> Result<TypedExpression, Diagnostic> {
-        let condition = self.expression(condition)?;
+        let condition = self.whole_expression(condition)?;
         self.require_type(&condition, Type::Boolean)?;
         Ok(condition)
     }
@@ -1396,6 +1455,7 @@ impl Validator {
                 })
             }
             Input::File(path) => {
+                self.mentions.clear();
                 let path = self.checked_operand(path, Type::Text)?;
                 if kind != Type::Dictionary(KeyType::Text, ValueType::Integer) {
                     return Err(Diagnostic::syntax(
@@ -1439,7 +1499,7 @@ impl Validator {
         value: Expression,
     ) -> Result<ValidatedStatement, Diagnostic> {
         self.require_available(&name)?;
-        let value = self.expression(value)?;
+        let value = self.whole_expression(value)?;
         let id = self.declare(name, kind, value.kind)?;
         Ok(ValidatedStatement::Declare { id, value })
     }
@@ -1451,7 +1511,7 @@ impl Validator {
         value: Expression,
     ) -> Result<ValidatedStatement, Diagnostic> {
         let binding = self.updatable(&name)?;
-        let value = self.expression(value)?;
+        let value = self.whole_expression(value)?;
         self.require_type(&value, binding.kind)?;
         Ok(ValidatedStatement::Set {
             id: binding.id,
@@ -1461,7 +1521,7 @@ impl Validator {
 
     #[inline(never)]
     fn show(&mut self, value: Expression) -> Result<ValidatedStatement, Diagnostic> {
-        Ok(ValidatedStatement::Show(self.expression(value)?))
+        Ok(ValidatedStatement::Show(self.whole_expression(value)?))
     }
 
     #[inline(never)]
@@ -1504,7 +1564,7 @@ impl Validator {
         count: Expression,
         body: Vec<Statement>,
     ) -> Result<ValidatedStatement, Diagnostic> {
-        let count = self.expression(count)?;
+        let count = self.whole_expression(count)?;
         self.require_type(&count, Type::Integer)?;
         Ok(ValidatedStatement::Repeat {
             count,
@@ -1520,7 +1580,7 @@ impl Validator {
             source,
             body,
         } = *for_each;
-        let source = self.expression(source)?;
+        let source = self.whole_expression(source)?;
         self.scoped(HashMap::new(), |this| {
             let (item, value) = this.loop_bindings(item, value, &source)?;
             Ok(ValidatedStatement::ForEach {
@@ -1552,7 +1612,7 @@ impl Validator {
 
     #[inline(never)]
     fn return_statement(&mut self, value: Expression) -> Result<ValidatedStatement, Diagnostic> {
-        let value = self.expression(value)?;
+        let value = self.whole_expression(value)?;
         let Some(enclosing) = &self.enclosing else {
             return Err(Diagnostic::syntax(
                 value.position,
@@ -1571,7 +1631,7 @@ impl Validator {
     )]
     fn fail_statement(&mut self, fail: Box<Fail>) -> Result<ValidatedStatement, Diagnostic> {
         let Fail { value, position } = *fail;
-        let value = self.expression(value)?;
+        let value = self.whole_expression(value)?;
         if let Some(Enclosing {
             failure: Some(declared),
             ..
@@ -1617,9 +1677,10 @@ impl Validator {
             value,
         } = header;
         let signature = self.fallible_signature(&function, arguments.len(), position)?;
+        self.mentions.clear();
         let call = TypedCall {
             function: signature.callee,
-            arguments: self.call_arguments(arguments, signature.parameters)?,
+            arguments: self.call_arguments(&function, arguments, signature.parameters)?,
             position: function.position,
         };
         self.scopes.push(HashMap::new());
@@ -1670,11 +1731,7 @@ impl Validator {
     ) -> Result<ValidatedFunction, Diagnostic> {
         let mut parameters = Vec::with_capacity(function.parameters.len());
         for parameter in function.parameters {
-            let kind = parameter.kind;
-            parameters.push((
-                self.declare(parameter.name, BindingKind::Fixed, kind)?,
-                kind,
-            ));
+            parameters.push(self.parameter(parameter)?);
         }
         let body = self.statements(function.body)?;
         if !always_returns(&body) {
@@ -1694,7 +1751,11 @@ impl Validator {
     }
 }
 
-fn parameters(signature: &Signature, name: &Name, found: usize) -> Result<Vec<Type>, Diagnostic> {
+fn parameters(
+    signature: &Signature,
+    name: &Name,
+    found: usize,
+) -> Result<Vec<ParameterType>, Diagnostic> {
     if found != signature.parameters.len() {
         return Err(Diagnostic::ArgumentCount {
             position: name.position,
@@ -1824,7 +1885,9 @@ impl Validator {
             functions: HashMap::new(),
             scopes: Vec::new(),
             enclosing: None,
-            next_id: 0,
+            names: Vec::new(),
+            mentions: HashMap::new(),
+            open_stages: 0,
             next_function: 0,
         }
     }
@@ -1912,7 +1975,10 @@ impl Validator {
                 parameters: function
                     .parameters
                     .iter()
-                    .map(|parameter| parameter.kind)
+                    .map(|parameter| ParameterType {
+                        kind: parameter.kind,
+                        mark: parameter.mark.map(|(mark, _)| mark),
+                    })
                     .collect(),
                 result: function.result,
                 failure: function.failure,
