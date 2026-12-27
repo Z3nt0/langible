@@ -103,16 +103,28 @@ a **used file**.
 - The text after `from` is a path relative to the folder of the file that contains
   the `use` line. Folders are separated by `/` on every platform, and `..` means the
   parent folder, as in `"../shared/people.ngbl"`.
-- The path ends in `.ngbl`. Absolute paths and paths containing `\` are check
-  errors.
+- `..` removes the folder written before it, so `"shared/../people.ngbl"` is
+  `"people.ngbl"`. This is decided from the text, before looking at the disk, so it
+  is the same on every platform. `.` and repeated `/` have no effect.
+- The path ends in a file name with the lowercase extension `.ngbl`. Absolute paths,
+  a drive such as `C:` in any part, and paths containing `\` are check errors. A line
+  break or tab in the path gives the same error as `\`, because it usually comes from
+  text such as `"shared\names.ngbl"`, where `\n` is an escape.
 - Used files follow the existing source rules: UTF-8, LF or CRLF, and an optional
   byte order mark.
 - Paths that reach the same file on disk name the same module. A file used by
-  several others is read once, and its records have one type everywhere.
+  several others is read once, and its records have one type everywhere. The system
+  decides what is the same file, so on Windows `"People.ngbl"` and `"people.ngbl"`
+  are one file, and a symbolic link is the file it points to. Two hard links to one
+  file count as two files.
+- Paths written in a file reached through a symbolic link start from the folder of
+  the link, not the folder of the file it points to.
 
 ### `use` lines
 
-- `use` lines come before every other statement in a file.
+- `use` lines come before every other statement in a file. A `use` line anywhere
+  else, including inside a block or function, gets the same error.
+- A `use` line cannot continue on another line.
 - Each line lists one or more names, separated by commas. Several lines can use the
   same file.
 - A listed name must be a record or function declared at top level in that file.
@@ -120,6 +132,8 @@ a **used file**.
 - A listed name behaves as if it were declared in the current file. It cannot match
   another record, function, binding, or listed name there.
 - A name can be listed and never used.
+- `use` and `Use` keep their other uses as names, so a listed name can be `from`, as
+  in `use from from "people.ngbl"`.
 
 ### What is visible
 
@@ -170,8 +184,14 @@ itself. The error is reported at the path that closes the cycle.
   style.
 - Every command still reports one error and stops. Files are read in the order of
   their `use` lines, each used file before the rest of the file that uses it. Syntax
-  errors, missing files, and cycles are found while reading. Names and types are then
-  checked, used files first.
+  errors, missing files, cycles, and statements that a used file cannot contain are
+  found while reading. Names and types are then checked, used files first.
+- An error at a `use` line repeats the path as written there. Everywhere else, a used
+  file is named by its path from the start file's folder, with `/` separators and
+  `..` already removed where possible. If several paths reach the file, the first one
+  read gives the name. The start file is named by its file name.
+- With `--message-format json`, `file` holds the same path as the human output, and
+  a suggested fix applies to that file.
 - A runtime error in the start file keeps its current text. One in a used file names
   the file, as a path from the start file's folder with `/` separators, so an
   executable does not contain folder names from the machine that built it:
@@ -306,10 +326,17 @@ runtime error at 8:6: unhandled failure: MissingStudent(name: "Zed")
 | `use a from "/people.ngbl"` or `use a from "C:/people.ngbl"` | `1:12: error: write the path to a used file from this file's folder, not from the top of the disk` |
 | `use a from "shared\\people.ngbl"` | `1:12: error: separate folders with '/' in the path to a used file` |
 | `use a from people` | `1:12: error: expected a file name in quotes after 'from'` |
+| `use a from "shared\names.ngbl"` | `1:12: error: separate folders with '/' in the path to a used file` |
+| `use a from "shared/C:/people.ngbl"` | `1:12: error: write the path to a used file from this file's folder, not from the top of the disk` |
 | `use from "people.ngbl"` | `1:5: error: expected the names to use before 'from'` |
+| `use a, from "people.ngbl"` | `1:8: error: expected the names to use before 'from'` |
+| `use a "people.ngbl"` | `1:7: error: expected ',' or 'from' after a name to use` |
 | A used file that is not valid UTF-8 | At the path in the `use` line: `error: source file 'people.ngbl' must contain valid UTF-8` |
 | A used file that exists but cannot be read | At the path in the `use` line: `error: could not read 'people.ngbl': ` and the system's message |
 | A file that uses itself, `report.ngbl` | At the path: `error: files cannot use each other: report.ngbl uses report.ngbl` |
+| On Windows, `"people.ngbl"` and `"People.ngbl"` | One file |
+| A missing file on line 1 and an unknown character on line 2 | The missing file |
+| An error in a used file with `--message-format json` | The used file's path in `file` |
 | Used file names with spaces and Unicode | Accepted |
 | `build report.ngbl`, then delete both sources and run the executable | Same output |
 
@@ -347,6 +374,12 @@ today, with the same diagnostics and runtime errors.
   frontend asks for the paths it finds in `use` lines. The public `compile` function
   takes one source text, so sharing files needs a new entry point. A long chain of
   files must not use one stack level per file.
+- **Library entry points.** `compile` keeps its signature. It has no files, so a
+  source with a `use` line that otherwise parses reports that its file cannot be
+  found. `compile_files` takes the start file's name and text and a `SourceFiles`
+  value, which identifies and reads the files that the frontend asks for. Its error
+  is a `FileError`: the `Diagnostic`, the used file it belongs to, if any, and that
+  file's text. `Diagnostic` itself does not change.
 - **Parser.** Adds the `use` line and its placement rule. Each file is parsed on its
   own and has the full nesting budget.
 - **Diagnostics.** A position holds a line and column. A diagnostic also needs to say

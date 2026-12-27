@@ -429,7 +429,7 @@ The line `show 1 == 1` in `report.ngbl`, wrapped here for reading:
 | --- | --- | --- |
 | `version` | integer | Schema version, `1` |
 | `diagnostics` | array | Errors found. Empty on success |
-| `diagnostics[].file` | string | The source path as given on the command line |
+| `diagnostics[].file` | string | The source path as given on the command line, or the path of a [used file](modules.md#diagnostics) that holds the error |
 | `diagnostics[].line` | integer | Line, counted from 1 |
 | `diagnostics[].column` | integer | Column, counted from 1 |
 | `diagnostics[].severity` | string | `"error"` |
