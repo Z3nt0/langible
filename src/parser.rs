@@ -2475,7 +2475,7 @@ fn unexpected_word(word: &str, position: Position) -> Diagnostic {
         ),
         _ => Diagnostic::syntax(
             position,
-            "expected 'let', 'var', 'read', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'try', 'return', 'fail', 'function', or 'record'; use 'set' to update an existing binding",
+            "expected 'let', 'var', 'read', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'try', 'return', 'fail', 'release', 'function', 'record', or 'resource record'; use 'set' to update an existing binding",
         ),
     }
 }
