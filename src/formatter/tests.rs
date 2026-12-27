@@ -88,6 +88,20 @@ fn formatting_preserves_records_and_read_statements() {
     }
 }
 
+#[test]
+fn formatting_preserves_recoverable_errors() {
+    let declarations = "record Low\nvalue :Integer\nend\nfunction f (n:Integer) returns Integer or fails with Low\nif n<0\nfail with Low (value:n)\nend\nreturn try g (n) otherwise fail\nend\nFunction g (n:Integer) returns Integer or fails with Low :\nReturn n .\nEnd .\n";
+    for source in [
+        "show try f (1) otherwise(0-1)\nshow try f(\n1) otherwise fail\n",
+        "try f (1) as value\n\nshow value\n\notherwise as problem\n\nshow value  of problem\nend try\n",
+        "Try f (1) as value :\nIf true :\nFail with Low(value:value) .\nEnd .\nOtherwise :\nEnd .\n",
+    ] {
+        let source = format!("{declarations}{source}");
+        compile_with_fixed_positions(&source).expect("accept the program");
+        assert_same_program(&source, &source);
+    }
+}
+
 fn plain_literal(rest: &str) -> Option<(String, usize)> {
     let mut value = String::new();
     let mut characters = rest.char_indices();

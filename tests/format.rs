@@ -74,6 +74,25 @@ const RECORDS: &[(&str, &str)] = &[
     ),
 ];
 
+const RECOVERABLE_ERRORS: &[(&str, &str)] = &[
+    (
+        "function half(n:Integer) returns Integer or  fails with Odd\nif remainder (n,2) is 1\n\nfail   with Odd(value : n)\nend\nreturn quotient (n,2)\nend\nshow try half (7) otherwise(0-1)\ntry half (\n7) as result\n\nshow result\n\notherwise   as problem\n\nshow problem\nend try\nTry half(8) as result :\nShow result .\nOtherwise :\nShow 0 .\nEnd .\n",
+        "function half(n: Integer) returns Integer or fails with Odd\n    if remainder(n, 2) is 1\n        fail with Odd(value: n)\n    end\n    return quotient(n, 2)\nend\nshow try half(7) otherwise (0 - 1)\ntry half(\n    7\n) as result\n    show result\notherwise as problem\n    show problem\nend try\nTry half(8) as result:\n    Show result.\nOtherwise:\n    Show 0.\nEnd.\n",
+    ),
+    (
+        "Function f (n:Integer) returns List of Integer or fails with Low :\nTry g(n,try h (n)  otherwise fail) as list:\nif true\ntry g (1,-2) as other\n\n\notherwise\nfail  with Low(\nvalue:1)\nend\n\n\nreturn list\nend if\nOtherwise as problem :\n\nFail with problem .\nEnd .\nEnd .\n",
+        "Function f(n: Integer) returns List of Integer or fails with Low:\n    Try g(n, try h(n) otherwise fail) as list:\n        if true\n            try g(1, -2) as other\n            otherwise\n                fail with Low(\n                    value: 1\n                )\n            end\n\n            return list\n        end if\n    Otherwise as problem:\n        Fail with problem.\n    End.\nEnd.\n",
+    ),
+    (
+        "let a=from n in [1]\ntransform each try f (n) otherwise try f(\nn+1) otherwise - 1\nend\nlet b = dictionary\ntry f (1) otherwise 2 to lookup 1 in d otherwise(3)\nend\nshow try f (\n1,\n2) otherwise [\n3]\n",
+        "let a = from n in [1]\n    transform each try f(n) otherwise try f(\n        n + 1\n    ) otherwise -1\nend\nlet b = dictionary\n    try f(1) otherwise 2 to lookup 1 in d otherwise (3)\nend\nshow try f(\n    1,\n    2\n) otherwise [\n    3\n]\n",
+    ),
+    (
+        "function try (fail:Integer) returns Integer\nreturn fail\nend\nlet otherwise=try (1)\nlet fails = fail (2)\nshow try is(3)\nshow try try (1) otherwise fail (2)\nshow try f(1) otherwise (fail)\nshow try of(entry)\nshow lookup try in(d) otherwise otherwise\n",
+        "function try(fail: Integer) returns Integer\n    return fail\nend\nlet otherwise = try(1)\nlet fails = fail(2)\nshow try is (3)\nshow try try(1) otherwise fail(2)\nshow try f(1) otherwise (fail)\nshow try of (entry)\nshow lookup try in (d) otherwise otherwise\n",
+    ),
+];
+
 fn assert_formats(cases: &[(&str, &str)]) {
     let fixture = Fixture::new();
     for &(before, after) in cases {
@@ -100,6 +119,11 @@ fn formats_the_specimens_and_reaches_a_fixed_point() {
 #[test]
 fn lays_out_records_and_read_statements() {
     assert_formats(RECORDS);
+}
+
+#[test]
+fn lays_out_recoverable_errors() {
+    assert_formats(RECOVERABLE_ERRORS);
 }
 
 #[test]

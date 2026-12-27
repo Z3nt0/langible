@@ -86,6 +86,23 @@ fn token_soup(rng: &mut SplitMix64) -> String {
         ],
         &["record", "Record", "Student", "Student(", "x:", "of x"],
         &[
+            "try",
+            "Try",
+            "try x(",
+            "otherwise",
+            "Otherwise",
+            "otherwise fail",
+            "as x",
+        ],
+        &[
+            "fail",
+            "Fail",
+            "fail with",
+            "fails",
+            "or fails with",
+            "with",
+        ],
+        &[
             "read",
             "Read",
             "argument",
