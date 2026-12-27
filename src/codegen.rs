@@ -4,8 +4,9 @@ use crate::Position;
 use crate::ast::{BinaryOperator, ItemType, ListEnd, Record, Type, Update};
 use crate::prelude;
 use crate::validate::{
-    Argument, BindingId, FieldId, FunctionId, TypedExpression, TypedStage, ValidatedFunction,
-    ValidatedProgram, ValidatedStatement, Value,
+    Argument, BindingId, FailureExit, FieldId, FunctionId, TypedCall, TypedExpression,
+    TypedHandler, TypedStage, TypedTry, ValidatedFunction, ValidatedProgram, ValidatedStatement,
+    ValidatedTry, Value,
 };
 
 const PRELUDE: &str = r#"use std::collections::{HashMap, hash_map::Entry};
@@ -366,6 +367,7 @@ fn expression(value: &TypedExpression) -> String {
             operator,
             right,
         } => binary(left, *operator, right, position),
+        Value::Try(attempted) => attempt(attempted),
         Value::Record(values) => record_value(value.kind, values),
         Value::Field { source, field } => field_read(value.kind, source, *field),
         Value::Collection {
@@ -510,6 +512,31 @@ fn call(
     }
     values.push(format!("_ngbl_enter(_depth, {line}, {column})?"));
     format!("_function_{function}({})?", values.join(", "))
+}
+
+fn attempted_call(attempted: &TypedCall) -> String {
+    call(attempted.function, &attempted.arguments, attempted.position)
+}
+
+#[inline(never)]
+fn attempt(TypedTry { call, handler }: &TypedTry) -> String {
+    let call = attempted_call(call);
+    let failed = match handler {
+        TypedHandler::Fallback(value) => format!("Err(_) => {}", expression(value)),
+        TypedHandler::PassOn(exit) => {
+            format!("Err(_failure) => {}", leave(*exit, "_failure", "&_failure"))
+        }
+    };
+    format!("(match {call} {{ Ok(_value) => _value, {failed} }})")
+}
+
+fn leave(exit: FailureExit, owned: &str, borrowed: &str) -> String {
+    match exit {
+        FailureExit::Function => format!("return Ok(Err({owned}))"),
+        FailureExit::Program(Position { line, column }) => format!(
+            "return Err(_ngbl_error({line}, {column}, format!(\"unhandled failure: {{}}\", ({borrowed}).field())))"
+        ),
+    }
 }
 
 #[inline(never)]
@@ -726,6 +753,10 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
                     collect_updates(body, updated);
                 }
             }
+            ValidatedStatement::Try(block) => {
+                collect_updates(&block.success, updated);
+                collect_updates(&block.failure, updated);
+            }
             ValidatedStatement::While { body, .. }
             | ValidatedStatement::Repeat { body, .. }
             | ValidatedStatement::ForEach { body, .. } => {
@@ -735,7 +766,8 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
             | ValidatedStatement::ReadFile { .. }
             | ValidatedStatement::Declare { .. }
             | ValidatedStatement::Show(_)
-            | ValidatedStatement::Return(_) => {}
+            | ValidatedStatement::Return { .. }
+            | ValidatedStatement::Fail { .. } => {}
         }
     }
 }
@@ -860,11 +892,65 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                 statements(rust, body, bindings);
                 rust.push_str("}\n}\n");
             }
-            ValidatedStatement::Return(value) => {
-                rust.push_str(&format!("return Ok({});\n", returned(value, bindings)));
+            ValidatedStatement::Try(block) => {
+                try_header(rust, block);
+                statements(rust, &block.success, bindings);
+                failure_header(rust, block.problem);
+                statements(rust, &block.failure, bindings);
+                rust.push_str("}\n}\n}\n");
+            }
+            ValidatedStatement::Return { value, can_fail } => {
+                return_statement(rust, value, *can_fail, bindings);
+            }
+            ValidatedStatement::Fail { value, exit } => {
+                fail_statement(rust, value, *exit, bindings);
             }
         }
     }
+}
+
+#[inline(never)]
+fn try_header(rust: &mut String, block: &ValidatedTry) {
+    rust.push_str(&format!(
+        "{{\nlet _outcome = {};\nmatch _outcome {{\nOk(_binding_{}) => {{\n",
+        attempted_call(&block.call),
+        block.value.0
+    ));
+}
+
+#[inline(never)]
+fn failure_header(rust: &mut String, problem: Option<BindingId>) {
+    let pattern = match problem {
+        Some(BindingId(id)) => format!("_binding_{id}"),
+        None => String::from("_"),
+    };
+    rust.push_str(&format!("}}\nErr({pattern}) => {{\n"));
+}
+
+#[inline(never)]
+fn return_statement(
+    rust: &mut String,
+    value: &TypedExpression,
+    can_fail: bool,
+    bindings: &Bindings,
+) {
+    let value = returned(value, bindings);
+    if can_fail {
+        rust.push_str(&format!("return Ok(Ok({value}));\n"));
+    } else {
+        rust.push_str(&format!("return Ok({value});\n"));
+    }
+}
+
+#[inline(never)]
+fn fail_statement(
+    rust: &mut String,
+    value: &TypedExpression,
+    exit: FailureExit,
+    bindings: &Bindings,
+) {
+    let leaving = leave(exit, &returned(value, bindings), &reference(value));
+    rust.push_str(&format!("{leaving};\n"));
 }
 
 #[inline(never)]
@@ -1002,10 +1088,14 @@ fn function(rust: &mut String, function: &ValidatedFunction, bindings: &Bindings
         })
         .collect();
     parameters.push(String::from("_depth: usize"));
+    let result = function.result.rust_type();
+    let outcome = match function.failure {
+        Some(failure) => format!("Result<{result}, {}>", Type::Record(failure).rust_type()),
+        None => result,
+    };
     rust.push_str(&format!(
-        "\nfn _function_{id}({}) -> Result<{}, _NgblError> {{\n",
-        parameters.join(", "),
-        function.result.rust_type()
+        "\nfn _function_{id}({}) -> Result<{outcome}, _NgblError> {{\n",
+        parameters.join(", ")
     ));
     statements(rust, &function.body, bindings);
     rust.push_str("}\n");

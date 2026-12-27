@@ -183,6 +183,7 @@ pub(crate) enum ExpressionKind {
         name: Name,
         arguments: Vec<Expression>,
     },
+    Try(Box<Try>),
     Record {
         record: RecordId,
         values: Vec<(Name, Expression)>,
@@ -198,6 +199,17 @@ pub(crate) enum ExpressionKind {
     },
 }
 
+pub(crate) struct Try {
+    pub function: Name,
+    pub arguments: Vec<Expression>,
+    pub handler: Handler,
+}
+
+pub(crate) enum Handler {
+    Fallback(Expression),
+    PassOn(Position),
+}
+
 pub(crate) enum Stage {
     Keep(Expression),
     Transform(Expression),
@@ -206,6 +218,14 @@ pub(crate) enum Stage {
         position: Position,
     },
     Sort,
+}
+
+fn deepest(expressions: &[Expression]) -> usize {
+    expressions
+        .iter()
+        .map(|expression| expression.depth)
+        .max()
+        .unwrap_or(0)
 }
 
 impl Expression {
@@ -245,7 +265,14 @@ impl Expression {
             ExpressionKind::List(items)
             | ExpressionKind::Call {
                 arguments: items, ..
-            } => items.iter().map(|item| item.depth).max().unwrap_or(0) + 1,
+            } => deepest(items) + 1,
+            ExpressionKind::Try(attempt) => {
+                let fallback = match &attempt.handler {
+                    Handler::Fallback(value) => value.depth,
+                    Handler::PassOn(_) => 0,
+                };
+                deepest(&attempt.arguments).max(fallback) + 1
+            }
             ExpressionKind::Record { values, .. } => {
                 values
                     .iter()
@@ -334,6 +361,7 @@ pub(crate) struct Function {
     pub name: Name,
     pub parameters: Vec<Parameter>,
     pub result: Type,
+    pub failure: Option<RecordId>,
     pub body: Vec<Statement>,
 }
 
@@ -384,6 +412,16 @@ pub(crate) struct ForEach {
     pub body: Vec<Statement>,
 }
 
+pub(crate) struct TryBlock {
+    pub position: Position,
+    pub function: Name,
+    pub arguments: Vec<Expression>,
+    pub value: Name,
+    pub success: Vec<Statement>,
+    pub problem: Option<Name>,
+    pub failure: Vec<Statement>,
+}
+
 pub(crate) enum Statement {
     Read(Box<Read>),
     Declare {
@@ -410,7 +448,12 @@ pub(crate) enum Statement {
         body: Vec<Statement>,
     },
     ForEach(Box<ForEach>),
+    Try(Box<TryBlock>),
     Return(Expression),
+    Fail {
+        value: Expression,
+        position: Position,
+    },
     Function(Function),
     Record(Record),
 }

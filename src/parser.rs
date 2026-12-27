@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Field, FieldUpdate, ForEach,
-    Function, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Program, Read,
-    Record, RecordId, Stage, Statement, Type, Update, ValueType,
+    Function, Handler, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter,
+    Program, Read, Record, RecordId, Stage, Statement, Try, TryBlock, Type, Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -23,6 +23,7 @@ enum BlockKind {
     From,
     Dictionary,
     Record,
+    Try,
 }
 
 impl BlockKind {
@@ -36,6 +37,7 @@ impl BlockKind {
             "from" => Some(Self::From),
             "dictionary" => Some(Self::Dictionary),
             "record" => Some(Self::Record),
+            "try" => Some(Self::Try),
             _ => None,
         }
     }
@@ -50,6 +52,7 @@ impl BlockKind {
             Self::From => "from",
             Self::Dictionary => "dictionary",
             Self::Record => "record",
+            Self::Try => "try",
         }
     }
 
@@ -62,7 +65,8 @@ impl BlockKind {
             | Self::Repeat
             | Self::From
             | Self::Dictionary
-            | Self::Record => "a",
+            | Self::Record
+            | Self::Try => "a",
         }
     }
 }
@@ -71,6 +75,14 @@ enum BlockEnd {
     End,
     Else,
     ElseIf,
+    Otherwise,
+}
+
+#[derive(Clone, Copy)]
+enum BlockPart {
+    Last,
+    BeforeElse,
+    BeforeOtherwise,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -874,7 +886,67 @@ impl Parser<'_> {
         if self.starts_field() {
             return self.field(nesting);
         }
+        if self.starts_try() {
+            return self.attempt(nesting);
+        }
         self.atom(nesting)
+    }
+
+    fn starts_try(&self) -> bool {
+        self.at_word("try")
+            && matches!(self.tokens.get(1).map(|token| &token.kind), Some(TokenKind::Word(word)) if !continues_after_name(word))
+            && matches!(
+                self.tokens.get(2).map(|token| &token.kind),
+                Some(TokenKind::Symbol(Symbol::OpenParen))
+            )
+    }
+
+    #[inline(never)]
+    fn attempt(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
+        let position = self.take()?.position;
+        let function = self.open_attempt()?;
+        let arguments = self.arguments(nesting)?;
+        let handler = self.handler(nesting)?;
+        Expression::new(
+            ExpressionKind::Try(Box::new(Try {
+                function,
+                arguments,
+                handler,
+            })),
+            position,
+        )
+    }
+
+    #[inline(never)]
+    fn open_attempt(&mut self) -> Result<Name, Diagnostic> {
+        let position = self.position();
+        let is_call = self.next_symbol(Symbol::OpenParen) && !self.starts_record();
+        let Some(name) = self
+            .front_word()
+            .filter(|word| is_call && (!is_reserved(word) || is_division(word)))
+        else {
+            return Err(Diagnostic::syntax(
+                position,
+                "expected a function call after 'try'",
+            ));
+        };
+        let text = name.to_owned();
+        self.take()?;
+        self.take()?;
+        Ok(Name { text, position })
+    }
+
+    #[inline(never)]
+    fn handler(&mut self, nesting: usize) -> Result<Handler, Diagnostic> {
+        self.require_word(
+            "otherwise",
+            "expected 'otherwise' after the 'try' call; give a fallback or write 'otherwise fail'",
+        )?;
+        if self.at_word("fail") && !self.next_symbol(Symbol::OpenParen) {
+            return Ok(Handler::PassOn(self.take()?.position));
+        }
+        self.expression(NEGATE_OPERAND_PRECEDENCE, nesting + 1)
+            .map(Handler::Fallback)
     }
 
     #[inline(never)]
@@ -1436,13 +1508,13 @@ impl Parser<'_> {
         kind: BlockKind,
         opening: Position,
         depth: usize,
-        allow_else: bool,
+        part: BlockPart,
         style: BlockStyle,
     ) -> Result<(Vec<Statement>, BlockEnd), Diagnostic> {
         require_block_depth(depth, opening)?;
         let mut statements = Vec::new();
         loop {
-            if let Some(ending) = self.block_end(kind, opening, allow_else, style)? {
+            if let Some(ending) = self.block_end(kind, opening, part, style)? {
                 return Ok((statements, ending));
             }
             statements.push(self.statement(depth)?);
@@ -1455,17 +1527,42 @@ impl Parser<'_> {
         &mut self,
         kind: BlockKind,
         opening: Position,
-        allow_else: bool,
+        part: BlockPart,
         style: BlockStyle,
     ) -> Result<Option<BlockEnd>, Diagnostic> {
+        self.skip_newlines()?;
+        let position = self.position();
         if self.closes_block(kind, opening, style)? {
-            return Ok(Some(BlockEnd::End));
+            return match part {
+                BlockPart::Last | BlockPart::BeforeElse => Ok(Some(BlockEnd::End)),
+                BlockPart::BeforeOtherwise => Err(missing_otherwise(style, position)),
+            };
         }
+        match part {
+            BlockPart::Last => Ok(None),
+            BlockPart::BeforeElse => self.else_end(style),
+            BlockPart::BeforeOtherwise => self.otherwise_end(style),
+        }
+    }
+
+    fn otherwise_end(&mut self, style: BlockStyle) -> Result<Option<BlockEnd>, Diagnostic> {
+        let word = match style {
+            BlockStyle::Compact => "otherwise",
+            BlockStyle::Sentence => "Otherwise",
+        };
+        if !self.at_word(word) {
+            return Ok(None);
+        }
+        self.take()?;
+        Ok(Some(BlockEnd::Otherwise))
+    }
+
+    fn else_end(&mut self, style: BlockStyle) -> Result<Option<BlockEnd>, Diagnostic> {
         let else_word = match style {
             BlockStyle::Compact => "else",
             BlockStyle::Sentence => "Else",
         };
-        if !allow_else || !self.at_word(else_word) {
+        if !self.at_word(else_word) {
             return Ok(None);
         }
         self.mark_here(LayoutRole::CloseBody);
@@ -1518,17 +1615,42 @@ impl Parser<'_> {
             "expected 'returns' and a result type after the parameters",
         )?;
         let result = self.type_name()?;
+        let failure = self.failure_clause()?;
         self.finish_header(style, "expected a newline after the function result type")?;
         self.in_function = true;
-        let body = self.block(BlockKind::Function, opening, depth + 1, false, style);
+        let body = self.block(
+            BlockKind::Function,
+            opening,
+            depth + 1,
+            BlockPart::Last,
+            style,
+        );
         self.in_function = false;
         let (body, _) = body?;
         Ok(Statement::Function(Function {
             name,
             parameters,
             result,
+            failure,
             body,
         }))
+    }
+
+    fn failure_clause(&mut self) -> Result<Option<RecordId>, Diagnostic> {
+        if !self.at_word("or") {
+            return Ok(None);
+        }
+        self.take()?;
+        let message = "expected 'fails with' and a record name after 'or'";
+        self.require_word("fails", message)?;
+        self.require_word("with", message)?;
+        if !self.front_word().is_some_and(is_record_name) {
+            return Err(Diagnostic::syntax(
+                self.position(),
+                "expected a record name after 'fails with'",
+            ));
+        }
+        self.record_reference().map(Some)
     }
 
     #[inline(never)]
@@ -1653,10 +1775,16 @@ impl Parser<'_> {
         let mut header = "expected a newline after the 'if' condition";
         loop {
             let condition = self.condition(depth, style, header)?;
-            let (body, ending) = self.block(BlockKind::If, opening, depth + 1, true, style)?;
+            let (body, ending) = self.block(
+                BlockKind::If,
+                opening,
+                depth + 1,
+                BlockPart::BeforeElse,
+                style,
+            )?;
             branches.push(Branch { condition, body });
             let else_body = match ending {
-                BlockEnd::End => None,
+                BlockEnd::End | BlockEnd::Otherwise => None,
                 BlockEnd::Else => Some(self.body(BlockKind::If, opening, depth, style)?),
                 BlockEnd::ElseIf => {
                     header = "expected a newline after the 'else if' condition";
@@ -1689,8 +1817,58 @@ impl Parser<'_> {
         depth: usize,
         style: BlockStyle,
     ) -> Result<Vec<Statement>, Diagnostic> {
-        self.block(kind, opening, depth + 1, false, style)
+        self.block(kind, opening, depth + 1, BlockPart::Last, style)
             .map(|(body, _)| body)
+    }
+
+    #[inline(never)]
+    fn try_statement(
+        &mut self,
+        opening: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
+        let function = self.open_attempt()?;
+        let arguments = self.arguments(depth)?;
+        let value = self.success_name(style)?;
+        let part = BlockPart::BeforeOtherwise;
+        let (success, _) = self.block(BlockKind::Try, opening, depth + 1, part, style)?;
+        let problem = self.problem_name(style)?;
+        let failure = self.body(BlockKind::Try, opening, depth, style)?;
+        Ok(Statement::Try(Box::new(TryBlock {
+            position: opening,
+            function,
+            arguments,
+            value,
+            success,
+            problem,
+            failure,
+        })))
+    }
+
+    #[inline(never)]
+    fn success_name(&mut self, style: BlockStyle) -> Result<Name, Diagnostic> {
+        self.require_word("as", "expected 'as' and a name after the 'try' call")?;
+        let name = self.name()?;
+        self.finish_header(style, "expected a newline after the result name")?;
+        Ok(name)
+    }
+
+    #[inline(never)]
+    fn problem_name(&mut self, style: BlockStyle) -> Result<Option<Name>, Diagnostic> {
+        let (name, message) = if self.at_word("as") {
+            self.take()?;
+            let message = "expected a newline after the failure name";
+            (Some(self.name()?), message)
+        } else {
+            let message = "expected 'as' and a name, or a newline, after 'otherwise'";
+            (None, message)
+        };
+        if style == BlockStyle::Sentence {
+            self.require_symbol(Symbol::Colon, "expected ':' after the block header")?;
+        }
+        self.finish_line(message)?;
+        Ok(name)
     }
 
     #[inline(never)]
@@ -1844,6 +2022,8 @@ impl Parser<'_> {
             "show" | "Show" => self.show_statement(position, depth, style),
             "From" => self.sentence_pipeline(position, depth),
             "return" | "Return" => self.return_statement(position, depth, style),
+            "fail" | "Fail" => self.fail_statement(position, depth, style),
+            "try" | "Try" => self.try_statement(position, depth, style),
             "if" | "If" => self.if_statement(position, depth, style),
             "while" | "While" => self.while_statement(position, depth, style),
             "repeat" | "Repeat" => self.repeat_statement(position, depth, style),
@@ -1931,6 +2111,18 @@ impl Parser<'_> {
         }
         self.statement_value(depth, style).map(Statement::Return)
     }
+
+    #[inline(never)]
+    fn fail_statement(
+        &mut self,
+        position: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
+        self.require_word("with", "expected 'with' and a record after 'fail'")?;
+        let value = self.statement_value(depth, style)?;
+        Ok(Statement::Fail { value, position })
+    }
 }
 
 #[inline(never)]
@@ -1947,11 +2139,32 @@ fn unexpected_word(word: &str, position: Position) -> Diagnostic {
             position,
             "unexpected 'Else'; it must follow an 'If' block that has no 'Else' yet",
         ),
+        "otherwise" => Diagnostic::syntax(
+            position,
+            "unexpected 'otherwise'; it must follow the first part of a 'try' block",
+        ),
+        "Otherwise" => Diagnostic::syntax(
+            position,
+            "unexpected 'Otherwise'; it must follow the first part of a 'Try' block",
+        ),
         _ => Diagnostic::syntax(
             position,
-            "expected 'let', 'var', 'read', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'return', 'function', or 'record'; use 'set' to update an existing binding",
+            "expected 'let', 'var', 'read', 'set', 'show', 'if', 'while', 'repeat', 'for each', 'try', 'return', 'fail', 'function', or 'record'; use 'set' to update an existing binding",
         ),
     }
+}
+
+#[inline(never)]
+fn missing_otherwise(style: BlockStyle, position: Position) -> Diagnostic {
+    let message = match style {
+        BlockStyle::Compact => {
+            "expected 'otherwise' before 'end'; a 'try' block must say what happens on failure"
+        }
+        BlockStyle::Sentence => {
+            "expected 'Otherwise' before 'End'; a 'Try' block must say what happens on failure"
+        }
+    };
+    Diagnostic::syntax(position, message)
 }
 
 #[inline(never)]
@@ -2042,6 +2255,17 @@ fn is_reserved(word: &str) -> bool {
             | "quotient"
             | "remainder"
     )
+}
+
+fn is_division(word: &str) -> bool {
+    matches!(word, "quotient" | "remainder")
+}
+
+fn continues_after_name(word: &str) -> bool {
+    matches!(
+        word,
+        "is" | "in" | "as" | "of" | "adding" | "changing" | "removing" | "otherwise"
+    ) || (is_reserved(word) && !is_division(word))
 }
 
 fn starts_with_capital(word: &str) -> bool {

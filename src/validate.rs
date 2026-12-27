@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, FieldUpdate, ForEach,
-    Function, Input, ItemType, KeyType, ListEnd, Name, Program, Read, Record, RecordId, Stage,
-    Statement, Update, ValueType,
+    Function, Handler, Input, ItemType, KeyType, ListEnd, Name, Program, Read, Record, RecordId,
+    Stage, Statement, Try, TryBlock, Update, ValueType,
 };
 use crate::{Diagnostic, Position};
 
@@ -73,6 +73,7 @@ pub(crate) enum Value {
         function: FunctionId,
         arguments: Vec<TypedExpression>,
     },
+    Try(Box<TypedTry>),
     Record(Vec<(FieldId, TypedExpression)>),
     Field {
         source: Box<TypedExpression>,
@@ -83,6 +84,28 @@ pub(crate) enum Value {
         source: Box<TypedExpression>,
         stages: Vec<TypedStage>,
     },
+}
+
+pub(crate) struct TypedCall {
+    pub function: FunctionId,
+    pub arguments: Vec<TypedExpression>,
+    pub position: Position,
+}
+
+pub(crate) struct TypedTry {
+    pub call: TypedCall,
+    pub handler: TypedHandler,
+}
+
+pub(crate) enum TypedHandler {
+    Fallback(TypedExpression),
+    PassOn(FailureExit),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum FailureExit {
+    Function,
+    Program(Position),
 }
 
 pub(crate) enum TypedStage {
@@ -138,7 +161,23 @@ pub(crate) enum ValidatedStatement {
         source: TypedExpression,
         body: Vec<ValidatedStatement>,
     },
-    Return(TypedExpression),
+    Try(Box<ValidatedTry>),
+    Return {
+        value: TypedExpression,
+        can_fail: bool,
+    },
+    Fail {
+        value: TypedExpression,
+        exit: FailureExit,
+    },
+}
+
+pub(crate) struct ValidatedTry {
+    pub call: TypedCall,
+    pub value: BindingId,
+    pub success: Vec<ValidatedStatement>,
+    pub problem: Option<BindingId>,
+    pub failure: Vec<ValidatedStatement>,
 }
 
 pub(crate) struct ValidatedBranch {
@@ -150,6 +189,7 @@ pub(crate) struct ValidatedFunction {
     pub id: FunctionId,
     pub parameters: Vec<(BindingId, Type)>,
     pub result: Type,
+    pub failure: Option<RecordId>,
     pub body: Vec<ValidatedStatement>,
 }
 
@@ -177,6 +217,19 @@ struct Signature {
     id: FunctionId,
     parameters: Vec<Type>,
     result: Type,
+    failure: Option<RecordId>,
+}
+
+struct Attempt {
+    call: TypedCall,
+    result: Type,
+    failure: RecordId,
+}
+
+struct Enclosing {
+    name: String,
+    result: Type,
+    failure: Option<RecordId>,
 }
 
 struct Validator {
@@ -185,7 +238,7 @@ struct Validator {
     arguments: Vec<Argument>,
     functions: HashMap<String, Signature>,
     scopes: Vec<HashMap<String, Binding>>,
-    result: Option<Type>,
+    enclosing: Option<Enclosing>,
     next_id: usize,
 }
 
@@ -211,6 +264,7 @@ fn check_duplicate_keys(entries: &[(TypedExpression, TypedExpression)]) -> Resul
             Value::Binding(_)
             | Value::Binary { .. }
             | Value::Call { .. }
+            | Value::Try(_)
             | Value::Record(_)
             | Value::Field { .. }
             | Value::Lookup { .. }
@@ -266,7 +320,10 @@ fn dictionary_value_type(value: &TypedExpression) -> Result<ValueType, Diagnosti
 
 fn always_returns(statements: &[ValidatedStatement]) -> bool {
     statements.iter().any(|statement| match statement {
-        ValidatedStatement::Return(_) => true,
+        ValidatedStatement::Return { .. } | ValidatedStatement::Fail { .. } => true,
+        ValidatedStatement::Try(block) => {
+            always_returns(&block.success) && always_returns(&block.failure)
+        }
         ValidatedStatement::If {
             branches,
             else_body,
@@ -481,11 +538,11 @@ impl Validator {
         Ok((Value::Field { source, field }, kind))
     }
 
-    fn unknown_function(&self, name: Name) -> Diagnostic {
+    fn unknown_function(&self, name: &Name) -> Diagnostic {
         let Some(id) = self.record_ids.get(&name.text) else {
             return Diagnostic::UnknownFunction {
                 position: name.position,
-                name: name.text,
+                name: name.text.clone(),
             };
         };
         Diagnostic::syntax(
@@ -880,6 +937,7 @@ impl Validator {
                 right,
             } => self.binary(left, operator, right, position),
             ExpressionKind::Call { name, arguments } => self.call(name, arguments),
+            ExpressionKind::Try(attempt) => self.attempt(attempt, position),
             ExpressionKind::Record { record, values } => {
                 self.record_value(record, values, position)
             }
@@ -927,32 +985,191 @@ impl Validator {
         name: Name,
         arguments: Vec<Expression>,
     ) -> Result<(Value, Type), Diagnostic> {
-        let Some(signature) = self.functions.get(&name.text) else {
-            return Err(self.unknown_function(name));
-        };
-        let (function, parameters, result) =
-            (signature.id, signature.parameters.clone(), signature.result);
-        if arguments.len() != parameters.len() {
-            return Err(Diagnostic::ArgumentCount {
-                position: name.position,
-                name: name.text,
-                expected: parameters.len(),
-                found: arguments.len(),
-            });
+        let (function, parameters, result) = self.infallible_signature(&name, arguments.len())?;
+        let arguments = self.call_arguments(arguments, parameters)?;
+        Ok((
+            Value::Call {
+                function,
+                arguments,
+            },
+            result,
+        ))
+    }
+
+    #[inline(never)]
+    fn infallible_signature(
+        &self,
+        name: &Name,
+        found: usize,
+    ) -> Result<(FunctionId, Vec<Type>, Type), Diagnostic> {
+        let signature = self.signature(name)?;
+        if signature.failure.is_some() {
+            return Err(Diagnostic::syntax(
+                name.position,
+                format!(
+                    "'{0}' can fail; write 'try {0}(...) otherwise ...' or use a 'try' block",
+                    name.text
+                ),
+            ));
         }
+        let parameters = parameters(signature, name, found)?;
+        Ok((signature.id, parameters, signature.result))
+    }
+
+    fn signature(&self, name: &Name) -> Result<&Signature, Diagnostic> {
+        self.functions
+            .get(&name.text)
+            .ok_or_else(|| self.unknown_function(name))
+    }
+
+    #[inline(never)]
+    fn call_arguments(
+        &mut self,
+        arguments: Vec<Expression>,
+        parameters: Vec<Type>,
+    ) -> Result<Vec<TypedExpression>, Diagnostic> {
         let mut values = Vec::with_capacity(arguments.len());
         for (argument, parameter) in arguments.into_iter().zip(parameters) {
             let value = self.expression(argument)?;
             self.require_type(&value, parameter)?;
             values.push(value);
         }
-        Ok((
-            Value::Call {
-                function,
-                arguments: values,
-            },
+        Ok(values)
+    }
+
+    #[inline(never)]
+    #[expect(
+        clippy::boxed_local,
+        reason = "unboxing in the caller would enlarge a recursive stack frame"
+    )]
+    fn attempt(
+        &mut self,
+        attempt: Box<Try>,
+        position: Position,
+    ) -> Result<(Value, Type), Diagnostic> {
+        let Try {
+            function,
+            arguments,
+            handler,
+        } = *attempt;
+        let Attempt {
+            call,
             result,
-        ))
+            failure,
+        } = self.attempted_call(&function, arguments, position)?;
+        let handler = match handler {
+            Handler::Fallback(fallback) => self.fallback(fallback, result)?,
+            Handler::PassOn(passed) => {
+                self.require_same_failure(&function, failure, passed)?;
+                TypedHandler::PassOn(self.failure_exit(position))
+            }
+        };
+        Ok((Value::Try(Box::new(TypedTry { call, handler })), result))
+    }
+
+    #[inline(never)]
+    fn fallback(&mut self, value: Expression, kind: Type) -> Result<TypedHandler, Diagnostic> {
+        let value = self.expression(value)?;
+        self.require_type(&value, kind)?;
+        Ok(TypedHandler::Fallback(value))
+    }
+
+    #[inline(never)]
+    fn attempted_call(
+        &mut self,
+        name: &Name,
+        arguments: Vec<Expression>,
+        position: Position,
+    ) -> Result<Attempt, Diagnostic> {
+        let (function, parameters, result, failure) =
+            self.fallible_signature(name, arguments.len(), position)?;
+        let call = TypedCall {
+            function,
+            arguments: self.call_arguments(arguments, parameters)?,
+            position: name.position,
+        };
+        Ok(Attempt {
+            call,
+            result,
+            failure,
+        })
+    }
+
+    #[inline(never)]
+    fn fallible_signature(
+        &self,
+        name: &Name,
+        found: usize,
+        position: Position,
+    ) -> Result<(FunctionId, Vec<Type>, Type, RecordId), Diagnostic> {
+        let nothing_to_handle = || {
+            Diagnostic::syntax(
+                position,
+                format!(
+                    "'{}' does not declare 'or fails with', so 'try' has nothing to handle",
+                    name.text
+                ),
+            )
+        };
+        if matches!(name.text.as_str(), "quotient" | "remainder") {
+            return Err(nothing_to_handle());
+        }
+        let signature = self.signature(name)?;
+        let failure = signature.failure.ok_or_else(nothing_to_handle)?;
+        let parameters = parameters(signature, name, found)?;
+        Ok((signature.id, parameters, signature.result, failure))
+    }
+
+    #[inline(never)]
+    fn require_same_failure(
+        &self,
+        function: &Name,
+        failure: RecordId,
+        position: Position,
+    ) -> Result<(), Diagnostic> {
+        let Some(enclosing) = &self.enclosing else {
+            return Ok(());
+        };
+        let Some(declared) = enclosing.failure else {
+            return Err(self.undeclared_failure(enclosing, failure, position));
+        };
+        if declared != failure {
+            return Err(Diagnostic::syntax(
+                position,
+                format!(
+                    "'{}' fails with {}, but '{}' fails with {}; use a 'try' block to change the failure",
+                    function.text,
+                    self.record(failure).name.text,
+                    enclosing.name,
+                    self.record(declared).name.text
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn undeclared_failure(
+        &self,
+        enclosing: &Enclosing,
+        failure: RecordId,
+        position: Position,
+    ) -> Diagnostic {
+        Diagnostic::syntax(
+            position,
+            format!(
+                "'{}' does not declare a failure; add 'or fails with {}' after its result type",
+                enclosing.name,
+                self.record(failure).name.text
+            ),
+        )
+    }
+
+    fn failure_exit(&self, position: Position) -> FailureExit {
+        if self.enclosing.is_some() {
+            FailureExit::Function
+        } else {
+            FailureExit::Program(position)
+        }
     }
 
     #[inline(never)]
@@ -1193,7 +1410,9 @@ impl Validator {
             Statement::While { condition, body } => self.while_statement(condition, body),
             Statement::Repeat { count, body } => self.repeat_statement(count, body),
             Statement::ForEach(for_each) => self.for_statement(for_each),
+            Statement::Try(block) => self.try_statement(block),
             Statement::Return(value) => self.return_statement(value),
+            Statement::Fail { value, position } => self.fail_statement(value, position),
             Statement::Function(function) => Err(misplaced(&function.name, "functions")),
             Statement::Record(record) => Err(misplaced(&record.name, "records")),
         }
@@ -1321,14 +1540,86 @@ impl Validator {
     #[inline(never)]
     fn return_statement(&mut self, value: Expression) -> Result<ValidatedStatement, Diagnostic> {
         let value = self.expression(value)?;
-        let Some(result) = self.result else {
+        let Some(enclosing) = &self.enclosing else {
             return Err(Diagnostic::syntax(
                 value.position,
                 "return is only allowed inside a function",
             ));
         };
-        self.require_type(&value, result)?;
-        Ok(ValidatedStatement::Return(value))
+        self.require_type(&value, enclosing.result)?;
+        let can_fail = enclosing.failure.is_some();
+        Ok(ValidatedStatement::Return { value, can_fail })
+    }
+
+    #[inline(never)]
+    fn fail_statement(
+        &mut self,
+        value: Expression,
+        position: Position,
+    ) -> Result<ValidatedStatement, Diagnostic> {
+        let value = self.expression(value)?;
+        if let Some(Enclosing {
+            failure: Some(declared),
+            ..
+        }) = &self.enclosing
+        {
+            self.require_type(&value, Type::Record(*declared))?;
+        }
+        let Type::Record(failure) = value.kind else {
+            return Err(Diagnostic::syntax(
+                value.position,
+                format!("expected a record, found {}", self.label(value.kind)),
+            ));
+        };
+        if let Some(enclosing) = &self.enclosing
+            && enclosing.failure.is_none()
+        {
+            return Err(self.undeclared_failure(enclosing, failure, position));
+        }
+        let exit = self.failure_exit(position);
+        Ok(ValidatedStatement::Fail { value, exit })
+    }
+
+    #[inline(never)]
+    fn try_statement(&mut self, block: Box<TryBlock>) -> Result<ValidatedStatement, Diagnostic> {
+        let TryBlock {
+            position,
+            function,
+            arguments,
+            value,
+            success,
+            problem,
+            failure,
+        } = *block;
+        let attempt = self.attempted_call(&function, arguments, position)?;
+        let (value, success) = self.named_branch(value, attempt.result, success)?;
+        let (problem, failure) = match problem {
+            Some(problem) => {
+                let kind = Type::Record(attempt.failure);
+                let (problem, body) = self.named_branch(problem, kind, failure)?;
+                (Some(problem), body)
+            }
+            None => (None, self.block(failure)?),
+        };
+        Ok(ValidatedStatement::Try(Box::new(ValidatedTry {
+            call: attempt.call,
+            value,
+            success,
+            problem,
+            failure,
+        })))
+    }
+
+    fn named_branch(
+        &mut self,
+        name: Name,
+        kind: Type,
+        body: Vec<Statement>,
+    ) -> Result<(BindingId, Vec<ValidatedStatement>), Diagnostic> {
+        self.scoped(HashMap::new(), |this| {
+            let id = this.declare(name, BindingKind::Fixed, kind)?;
+            Ok((id, this.statements(body)?))
+        })
     }
 
     fn function(&mut self, function: Function) -> Result<ValidatedFunction, Diagnostic> {
@@ -1338,9 +1629,13 @@ impl Validator {
             .map(|signature| signature.id)
             .expect("function signatures are collected before bodies are validated");
         let outer_scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
-        self.result = Some(function.result);
+        self.enclosing = Some(Enclosing {
+            name: function.name.text.clone(),
+            result: function.result,
+            failure: function.failure,
+        });
         let validated = self.function_body(function, id);
-        self.result = None;
+        self.enclosing = None;
         self.scopes = outer_scopes;
         validated
     }
@@ -1369,9 +1664,22 @@ impl Validator {
             id,
             parameters,
             result: function.result,
+            failure: function.failure,
             body,
         })
     }
+}
+
+fn parameters(signature: &Signature, name: &Name, found: usize) -> Result<Vec<Type>, Diagnostic> {
+    if found != signature.parameters.len() {
+        return Err(Diagnostic::ArgumentCount {
+            position: name.position,
+            name: name.text.clone(),
+            expected: signature.parameters.len(),
+            found,
+        });
+    }
+    Ok(signature.parameters.clone())
 }
 
 #[inline(never)]
@@ -1412,7 +1720,9 @@ fn check_declared_names(statements: &[Statement]) -> Result<(), Diagnostic> {
             | Statement::While { .. }
             | Statement::Repeat { .. }
             | Statement::ForEach(_)
-            | Statement::Return(_) => continue,
+            | Statement::Try(_)
+            | Statement::Return(_)
+            | Statement::Fail { .. } => continue,
         };
         if !names.insert(name.text.as_str()) {
             return Err(Diagnostic::DuplicateName {
@@ -1464,6 +1774,7 @@ fn signatures(statements: &[Statement]) -> HashMap<String, Signature> {
                     .map(|parameter| parameter.kind)
                     .collect(),
                 result: function.result,
+                failure: function.failure,
             };
             functions.insert(function.name.text.clone(), signature);
         }
@@ -1483,7 +1794,7 @@ pub(crate) fn validate(program: Program) -> Result<ValidatedProgram, Diagnostic>
         arguments: Vec::new(),
         functions: signatures(&statements),
         scopes: vec![HashMap::new()],
-        result: None,
+        enclosing: None,
         next_id: 0,
     };
     let mut functions = Vec::new();
