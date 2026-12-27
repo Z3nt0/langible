@@ -342,11 +342,20 @@ fn measures_minimal_stacks() {
         probe(kibibytes, nesting);
         return;
     }
-    for nesting in NESTINGS {
-        println!(
-            "{:<20} {:>5} KiB",
-            nesting.name,
-            nesting.minimal_kibibytes()
-        );
+    let workers = thread::available_parallelism().map_or(1, usize::from);
+    for group in NESTINGS.chunks(workers) {
+        let measured: Vec<_> = thread::scope(|scope| {
+            let probes: Vec<_> = group
+                .iter()
+                .map(|nesting| scope.spawn(|| nesting.minimal_kibibytes()))
+                .collect();
+            probes
+                .into_iter()
+                .map(|probe| probe.join().expect("measure one nesting"))
+                .collect()
+        });
+        for (nesting, kibibytes) in group.iter().zip(measured) {
+            println!("{:<20} {kibibytes:>5} KiB", nesting.name);
+        }
     }
 }
