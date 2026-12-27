@@ -79,14 +79,29 @@ enum BlockStyle {
     Sentence,
 }
 
-struct Parser {
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum LayoutRole {
+    OpenBody,
+    CloseBody,
+    CallOpening,
+    Negate,
+    ItemSeparator,
+}
+
+pub(crate) struct LayoutMark {
+    pub position: Position,
+    pub role: LayoutRole,
+}
+
+struct Parser<'a> {
     tokens: VecDeque<Token>,
     last_position: Position,
     in_function: bool,
     record_names: Vec<Name>,
+    layout: Option<&'a mut Vec<LayoutMark>>,
 }
 
-impl Parser {
+impl Parser<'_> {
     fn position(&self) -> Position {
         self.tokens
             .front()
@@ -101,6 +116,22 @@ impl Parser {
             .ok_or_else(|| Diagnostic::syntax(self.last_position, "unexpected end of source"))?;
         self.last_position = token.position;
         Ok(token)
+    }
+
+    fn mark(&mut self, position: Position, role: LayoutRole) {
+        if let Some(layout) = &mut self.layout {
+            layout.push(LayoutMark { position, role });
+        }
+    }
+
+    fn mark_here(&mut self, role: LayoutRole) {
+        self.mark(self.position(), role);
+    }
+
+    fn take_call_opening(&mut self) -> Result<(), Diagnostic> {
+        self.mark_here(LayoutRole::CallOpening);
+        self.take()?;
+        Ok(())
     }
 
     fn front_word(&self) -> Option<&str> {
@@ -191,6 +222,11 @@ impl Parser {
         if style == BlockStyle::Sentence {
             self.require_symbol(Symbol::Colon, "expected ':' after the block header")?;
         }
+        self.open_body(message)
+    }
+
+    fn open_body(&mut self, message: &str) -> Result<(), Diagnostic> {
+        self.mark_here(LayoutRole::OpenBody);
         self.finish_line(message)
     }
 
@@ -497,7 +533,7 @@ impl Parser {
                 format!("expected '(' after '{name}'; write '{name}(a, b)'"),
             ));
         }
-        self.take()?;
+        self.take_call_opening()?;
         let arguments = self.arguments(nesting)?;
         let found = arguments.len();
         let [left, right] =
@@ -602,6 +638,9 @@ impl Parser {
     fn dictionary(&mut self, nesting: usize) -> Result<Expression, Diagnostic> {
         let opening = self.take()?.position;
         let multiline = self.at_newline();
+        if multiline {
+            self.mark_here(LayoutRole::OpenBody);
+        }
         self.skip_newlines()?;
         let mut entries = Vec::new();
         loop {
@@ -614,6 +653,9 @@ impl Parser {
                 self.skip_newlines()?;
             }
             if self.at_word("end") {
+                if multiline {
+                    self.mark_here(LayoutRole::CloseBody);
+                }
                 self.close(BlockKind::Dictionary, opening)?;
                 return Expression::new(ExpressionKind::Dictionary(entries), opening);
             }
@@ -954,7 +996,7 @@ impl Parser {
                     position: token.position,
                 };
                 if self.at_symbol(Symbol::OpenParen) {
-                    self.take()?;
+                    self.take_call_opening()?;
                     ExpressionKind::Call {
                         name,
                         arguments: self.arguments(nesting)?,
@@ -964,6 +1006,7 @@ impl Parser {
                 }
             }
             TokenKind::Symbol(Symbol::Minus) => {
+                self.mark(token.position, LayoutRole::Negate);
                 if matches!(self.tokens.front().map(|token| &token.kind), Some(TokenKind::Integer(digits)) if digits.trim_start_matches('0') == "9223372036854775808")
                 {
                     self.take()?;
@@ -1009,6 +1052,7 @@ impl Parser {
                 self.take()?;
                 return Ok(arguments);
             }
+            self.mark_here(LayoutRole::ItemSeparator);
             self.require_symbol(Symbol::Comma, "expected ',' or ')' after call argument")?;
             self.skip_newlines()?;
         }
@@ -1034,6 +1078,7 @@ impl Parser {
                     "expected ']' to close list",
                 ));
             }
+            self.mark_here(LayoutRole::ItemSeparator);
             self.require_symbol(Symbol::Comma, "expected ',' or ']' after list item")?;
             self.skip_newlines()?;
             if self.at_symbol(Symbol::CloseBracket) {
@@ -1055,11 +1100,12 @@ impl Parser {
                 "expected a newline after collection source",
             ));
         }
-        self.take()?;
+        self.open_body("expected a newline after collection source")?;
         let mut stages = Vec::new();
         loop {
             self.skip_newlines()?;
             if self.at_word("end") {
+                self.mark_here(LayoutRole::CloseBody);
                 self.close(BlockKind::From, opening)?;
                 break;
             }
@@ -1177,7 +1223,7 @@ impl Parser {
     ) -> Result<Statement, Diagnostic> {
         let source = self.name()?;
         self.require_symbol(Symbol::Colon, "expected ':' after the source name")?;
-        self.finish_line("expected a newline after the source name")?;
+        self.open_body("expected a newline after the source name")?;
 
         let item_name = source
             .text
@@ -1204,6 +1250,7 @@ impl Parser {
         self.finish_sentence()?;
         self.finish_line("expected a newline after the sentence")?;
         self.skip_newlines()?;
+        self.mark_here(LayoutRole::CloseBody);
         self.require_word("End", "expected 'End.' after 'Save as'")?;
         self.finish_sentence()?;
 
@@ -1250,6 +1297,7 @@ impl Parser {
                 format!("unexpected '{word}'; expected '{closing}' for this block"),
             ));
         }
+        self.mark_here(LayoutRole::CloseBody);
         match style {
             BlockStyle::Compact => self.close(kind, opening)?,
             BlockStyle::Sentence => {
@@ -1284,6 +1332,7 @@ impl Parser {
                 return Ok((statements, BlockEnd::End));
             }
             if allow_else && self.at_word(else_word) {
+                self.mark_here(LayoutRole::CloseBody);
                 self.take()?;
                 if self.at_word("if") {
                     self.take()?;
@@ -1310,6 +1359,7 @@ impl Parser {
             ));
         }
         let name = self.name()?;
+        self.mark_here(LayoutRole::CallOpening);
         self.require_symbol(Symbol::OpenParen, "expected '(' after the function name")?;
         let mut parameters = Vec::new();
         if !self.at_symbol(Symbol::CloseParen) {
@@ -1528,7 +1578,7 @@ impl Parser {
         };
         self.require_word("in", "expected 'in' after the loop item name")?;
         let source = self.expression(0, depth)?;
-        self.finish_line("expected a newline after the loop source")?;
+        self.open_body("expected a newline after the loop source")?;
         let (body, _) = self.block(
             BlockKind::For,
             opening,
@@ -1811,11 +1861,25 @@ fn symbol_operator(symbol: Symbol) -> Option<(BinaryOperator, u8)> {
 }
 
 pub(crate) fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
+    parse_tokens(tokens, None)
+}
+
+pub(crate) fn parse_with_layout(tokens: Vec<Token>) -> Result<Vec<LayoutMark>, Diagnostic> {
+    let mut layout = Vec::new();
+    parse_tokens(tokens, Some(&mut layout))?;
+    Ok(layout)
+}
+
+fn parse_tokens(
+    tokens: Vec<Token>,
+    layout: Option<&mut Vec<LayoutMark>>,
+) -> Result<Program, Diagnostic> {
     let mut parser = Parser {
         tokens: tokens.into(),
         last_position: Position { line: 1, column: 1 },
         in_function: false,
         record_names: Vec::new(),
+        layout,
     };
     let mut statements = Vec::new();
     loop {

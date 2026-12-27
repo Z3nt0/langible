@@ -1,3 +1,5 @@
+mod format_file;
+
 use std::env;
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
@@ -9,16 +11,20 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use langible::driver::{self, DriverError};
-use langible::{Diagnostic, compile};
+use langible::{Diagnostic, FormatError, compile, format_source};
 
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
 
-const USAGE: &str = "usage: langible check <source.ngbl>\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl> [arguments...]\n       langible --help\n       langible --version\n";
+const USAGE: &str = "usage: langible check <source.ngbl>\n       langible format <source.ngbl> [--check]\n       langible build <source.ngbl> [-o <output>]\n       langible run <source.ngbl> [arguments...]\n       langible --help\n       langible --version\n";
 
 enum Command {
     Help,
     Version,
     Check(PathBuf),
+    Format {
+        source: PathBuf,
+        check: bool,
+    },
     Build {
         source: PathBuf,
         output: PathBuf,
@@ -38,6 +44,11 @@ enum CliError {
         source: io::Error,
     },
     InvalidUtf8(PathBuf),
+    Write {
+        path: PathBuf,
+        source: io::Error,
+    },
+    Format(PathBuf),
     Source {
         path: PathBuf,
         diagnostic: Diagnostic,
@@ -64,6 +75,18 @@ impl fmt::Display for CliError {
                 "source file '{}' must contain valid UTF-8",
                 path.display()
             ),
+            Self::Write { path, source } => {
+                write!(
+                    formatter,
+                    "could not rewrite '{}': {source}",
+                    path.display()
+                )
+            }
+            Self::Format(path) => write!(
+                formatter,
+                "internal formatter error for '{}'",
+                path.display()
+            ),
             Self::Source { path, diagnostic } => {
                 let position = diagnostic.position();
                 write!(
@@ -86,10 +109,13 @@ impl fmt::Display for CliError {
 impl Error for CliError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Read { source, .. } | Self::Output(source) | Self::Thread(source) => Some(source),
+            Self::Read { source, .. }
+            | Self::Write { source, .. }
+            | Self::Output(source)
+            | Self::Thread(source) => Some(source),
             Self::Source { diagnostic, .. } => Some(diagnostic),
             Self::Driver(error) => Some(error),
-            Self::Usage | Self::Extension(_) | Self::InvalidUtf8(_) => None,
+            Self::Usage | Self::Extension(_) | Self::InvalidUtf8(_) | Self::Format(_) => None,
         }
     }
 }
@@ -99,6 +125,18 @@ fn arguments(args: Vec<OsString>) -> Result<Command, CliError> {
         [command] if command == "--help" => Ok(Command::Help),
         [command] if command == "--version" => Ok(Command::Version),
         [command, source] if command == "check" => Ok(Command::Check(source.into())),
+        [command, source] if command == "format" && source != "--check" => Ok(Command::Format {
+            source: source.into(),
+            check: false,
+        }),
+        [command, source, flag]
+            if command == "format" && flag == "--check" && source != "--check" =>
+        {
+            Ok(Command::Format {
+                source: source.into(),
+                check: true,
+            })
+        }
         [command, source, arguments @ ..] if command == "run" => Ok(Command::Run {
             source: source.into(),
             arguments: arguments.to_vec(),
@@ -118,11 +156,11 @@ fn arguments(args: Vec<OsString>) -> Result<Command, CliError> {
     }
 }
 
-fn read_program(path: &Path) -> Result<langible::CompiledProgram, CliError> {
+fn read_source(path: &Path) -> Result<String, CliError> {
     if path.extension() != Some(OsStr::new("ngbl")) {
         return Err(CliError::Extension(path.to_path_buf()));
     }
-    let source = fs::read_to_string(path).map_err(|source| {
+    fs::read_to_string(path).map_err(|source| {
         if source.kind() == io::ErrorKind::InvalidData {
             CliError::InvalidUtf8(path.to_path_buf())
         } else {
@@ -131,11 +169,37 @@ fn read_program(path: &Path) -> Result<langible::CompiledProgram, CliError> {
                 source,
             }
         }
-    })?;
-    compile(&source).map_err(|diagnostic| CliError::Source {
+    })
+}
+
+fn read_program(path: &Path) -> Result<langible::CompiledProgram, CliError> {
+    compile(&read_source(path)?).map_err(|diagnostic| CliError::Source {
         path: path.to_path_buf(),
         diagnostic,
     })
+}
+
+fn format_file(path: &Path, check: bool) -> Result<i32, CliError> {
+    let source = read_source(path)?;
+    let formatted = format_source(&source).map_err(|error| match error {
+        FormatError::Source(diagnostic) => CliError::Source {
+            path: path.to_path_buf(),
+            diagnostic,
+        },
+        FormatError::Internal => CliError::Format(path.to_path_buf()),
+    })?;
+    if formatted == source {
+        return Ok(0);
+    }
+    if check {
+        writeln!(io::stdout().lock(), "{}", path.display()).map_err(CliError::Output)?;
+        return Ok(1);
+    }
+    format_file::replace(path, &source, &formatted).map_err(|source| CliError::Write {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(0)
 }
 
 fn execute(command: Command) -> Result<i32, CliError> {
@@ -153,6 +217,7 @@ fn execute(command: Command) -> Result<i32, CliError> {
         Command::Check(path) => {
             read_program(&path)?;
         }
+        Command::Format { source, check } => return format_file(&source, check),
         Command::Build { source, output } => {
             driver::build(&read_program(&source)?, &output).map_err(CliError::Driver)?
         }

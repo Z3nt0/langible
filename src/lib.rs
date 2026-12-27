@@ -2,11 +2,13 @@ mod ast;
 mod codegen;
 mod diagnostic;
 pub mod driver;
+mod formatter;
 mod lexer;
 mod parser;
 mod validate;
 
 pub use diagnostic::{Diagnostic, Position};
+pub use formatter::{FormatError, format_source};
 
 pub struct CompiledProgram {
     rust_source: String,

@@ -1,5 +1,6 @@
 use std::iter::Peekable;
-use std::str::Chars;
+use std::ops::Range;
+use std::str::CharIndices;
 
 use crate::{Diagnostic, Position};
 
@@ -41,13 +42,17 @@ pub(crate) struct Token {
 }
 
 struct Lexer<'a> {
-    characters: Peekable<Chars<'a>>,
+    characters: Peekable<CharIndices<'a>>,
     position: Position,
 }
 
 impl Lexer<'_> {
+    fn peek(&mut self) -> Option<char> {
+        self.characters.peek().map(|&(_, character)| character)
+    }
+
     fn advance(&mut self) -> Option<char> {
-        let character = self.characters.next()?;
+        let (_, character) = self.characters.next()?;
         if character == '\n' {
             self.position.line += 1;
             self.position.column = 1;
@@ -58,7 +63,7 @@ impl Lexer<'_> {
     }
 
     fn followed_by_equals(&mut self, single: Symbol, double: Symbol) -> Symbol {
-        if self.characters.peek() == Some(&'=') {
+        if self.peek() == Some('=') {
             self.advance();
             double
         } else {
@@ -104,23 +109,33 @@ impl Lexer<'_> {
 }
 
 pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
+    lex_tokens(source, |_| {})
+}
+
+pub(crate) fn lex_spanned(source: &str) -> Result<(Vec<Token>, Vec<Range<usize>>), Diagnostic> {
+    let mut spans = Vec::new();
+    let tokens = lex_tokens(source, |span| spans.push(span))?;
+    Ok((tokens, spans))
+}
+
+fn lex_tokens(
+    source: &str,
+    mut record_span: impl FnMut(Range<usize>),
+) -> Result<Vec<Token>, Diagnostic> {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut lexer = Lexer {
-        characters: source
-            .strip_prefix('\u{feff}')
-            .unwrap_or(source)
-            .chars()
-            .peekable(),
+        characters: source.char_indices().peekable(),
         position: Position { line: 1, column: 1 },
     };
     let mut tokens = Vec::new();
-    while let Some(character) = lexer.characters.peek().copied() {
+    while let Some((start, character)) = lexer.characters.peek().copied() {
         let position = lexer.position;
         lexer.advance();
         let kind = match character {
             ' ' | '\t' => continue,
             '\n' => TokenKind::Newline,
             '\r' => {
-                if lexer.characters.peek() != Some(&'\n') {
+                if lexer.peek() != Some('\n') {
                     return Err(Diagnostic::syntax(
                         position,
                         "expected LF after carriage return",
@@ -131,7 +146,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             }
             '=' => TokenKind::Symbol(lexer.followed_by_equals(Symbol::Equals, Symbol::EqualEqual)),
             '!' => {
-                if lexer.characters.peek() != Some(&'=') {
+                if lexer.peek() != Some('=') {
                     return Err(Diagnostic::syntax(position, "expected '=' after '!'"));
                 }
                 lexer.advance();
@@ -152,7 +167,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             ']' => TokenKind::Symbol(Symbol::CloseBracket),
             ',' => TokenKind::Symbol(Symbol::Comma),
             ':' => TokenKind::Symbol(Symbol::Colon),
-            '.' if lexer.characters.peek().is_some_and(char::is_ascii_digit) => {
+            '.' if lexer.peek().is_some_and(|next| next.is_ascii_digit()) => {
                 return Err(Diagnostic::syntax(
                     position,
                     "fractional numbers are not supported in this milestone",
@@ -162,7 +177,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             '"' => TokenKind::Text(lexer.text(position)?),
             character if character.is_ascii_digit() => {
                 let mut digits = String::from(character);
-                while let Some(next) = lexer.characters.peek().copied() {
+                while let Some(next) = lexer.peek() {
                     if !next.is_ascii_digit() {
                         break;
                     }
@@ -173,7 +188,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             }
             character if character.is_ascii_alphabetic() || character == '_' => {
                 let mut name = String::from(character);
-                while let Some(next) = lexer.characters.peek().copied() {
+                while let Some(next) = lexer.peek() {
                     if !next.is_ascii_alphanumeric() && next != '_' {
                         break;
                     }
@@ -190,10 +205,16 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             }
         };
         tokens.push(Token { kind, position });
+        let end = lexer
+            .characters
+            .peek()
+            .map_or(source.len(), |&(end, _)| end);
+        record_span(start..end);
     }
     tokens.push(Token {
         kind: TokenKind::EndOfFile,
         position: lexer.position,
     });
+    record_span(source.len()..source.len());
     Ok(tokens)
 }
