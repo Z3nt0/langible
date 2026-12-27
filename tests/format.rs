@@ -1,0 +1,233 @@
+mod tooling;
+
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
+
+use tooling::{Fixture, assert_output};
+
+fn source(path: &Path) -> String {
+    fs::read_to_string(path).expect("read test source")
+}
+
+const BEFORE_AFTER: &[(&str, &str)] = &[
+    (
+        "let scores=[ 72,91 , 84 ]\nlet adjusted = from score in scores\nkeep where score>=80\n        transform each score+5\n\n  end\nshow   adjusted\n",
+        "let scores = [72, 91, 84]\nlet adjusted = from score in scores\n    keep where score >= 80\n    transform each score + 5\nend\nshow adjusted\n",
+    ),
+    (
+        "Let scores be dictionary\n  \"Ana\"   to 72\n  \"Ben\" to 91\n  end dictionary .\nfor each name , score in scores\nIf score>=passing_score :\n\nSet qualifying_scores to qualifying_scores adding name as score .\n  Set qualified_count to qualified_count+1.\nEnd .\nend for\n",
+        "Let scores be dictionary\n    \"Ana\" to 72\n    \"Ben\" to 91\nend dictionary.\nfor each name, score in scores\n    If score >= passing_score:\n        Set qualifying_scores to qualifying_scores adding name as score.\n        Set qualified_count to qualified_count + 1.\n    End.\nend for\n",
+    ),
+    (
+        "let queue = [1,\n    2]\nlet roads = [\n  \"Harbor\", \"Mill\",\n      \"Quarry\" ]\n",
+        "let queue = [1, 2]\nlet roads = [\n    \"Harbor\",\n    \"Mill\",\n    \"Quarry\"\n]\n",
+    ),
+    (
+        "\u{feff}\tshow 01  \r\nshow \"é\\t𝔸\"",
+        "show 01\nshow \"é\\t𝔸\"\n",
+    ),
+    ("\u{feff}  \r\n\t\n \t", ""),
+    (
+        "\nif true\n\nshow(10+2)*3\n\nelse if false\n\nshow a - - 1\n\nelse\nshow - (2)\n\nend if\n\n\n\nshow [1, 2,]\n\n",
+        "if true\n    show (10 + 2) * 3\nelse if false\n    show a - -1\nelse\n    show -(2)\nend if\n\nshow [1, 2,]\n",
+    ),
+    (
+        "function if (score : Integer) returns Integer\nreturn quotient (score,2)\nend\nlet from=[\n ]\nlet dictionary = 8\nshow if (\n dictionary\n)\n",
+        "function if(score: Integer) returns Integer\n    return quotient(score, 2)\nend\nlet from = []\nlet dictionary = 8\nshow if(\n    dictionary\n)\n",
+    ),
+    (
+        "function grade (score : Integer) returns Integer\nreturn quotient (score,2)\nend\nlet from=[\n ]\nlet dictionary = 8\nshow grade (\n dictionary)\n",
+        "function grade(score: Integer) returns Integer\n    return quotient(score, 2)\nend\nlet from = []\nlet dictionary = 8\nshow grade(\n    dictionary\n)\n",
+    ),
+    (
+        "if not (\n1 is equal to 02)\nLet d be dictionary\n1 to from item in [01,2,]\ntransform each item+1\nend from\nend dictionary.\nshow dictionary 1 to 2,3 to 4 end\nend if\n",
+        "if not (\n    1 is equal to 02\n)\n    Let d be dictionary\n        1 to from item in [01, 2,]\n            transform each item + 1\n        end from\n    end dictionary.\n    show dictionary 1 to 2, 3 to 4 end\nend if\n",
+    ),
+    (
+        "show dictionary 1 to [\n1,2],3 to [3] end\nshow (from item in [4,5]\ntransform each item+1\nend from\n)\n",
+        "show dictionary 1 to [\n    1,\n    2\n], 3 to [3] end\nshow (from item in [4, 5]\n    transform each item + 1\nend from)\n",
+    ),
+];
+
+#[test]
+fn formats_the_specimens_and_reaches_a_fixed_point() {
+    let fixture = Fixture::new();
+    for &(before, after) in BEFORE_AFTER {
+        let path = fixture.write("source.ngbl", before);
+        let output = fixture.invoke(&["format", "source.ngbl"]);
+        assert_output(output, 0, "", "");
+        assert_eq!(source(&path), after, "{before}");
+        assert_output(fixture.invoke(&["format", "source.ngbl"]), 0, "", "");
+        assert_eq!(source(&path), after);
+        assert_output(
+            fixture.invoke(&["format", "source.ngbl", "--check"]),
+            0,
+            "",
+            "",
+        );
+    }
+}
+
+#[test]
+fn check_prints_only_the_path_and_preserves_the_file() {
+    let fixture = Fixture::new();
+    let path = fixture.write("source café.ngbl", "show    1");
+    assert_output(
+        fixture.invoke(&["format", "source café.ngbl", "--check"]),
+        1,
+        "source café.ngbl\n",
+        "",
+    );
+    assert_eq!(source(&path), "show    1");
+}
+
+#[test]
+fn canonical_file_is_not_replaced() {
+    let fixture = Fixture::new();
+    let path = fixture.write("source.ngbl", "show 1\n");
+    let alias = fixture.path("alias.ngbl");
+    fs::hard_link(&path, &alias).expect("create hard link to fixture");
+    assert_output(fixture.invoke(&["format", "source.ngbl"]), 0, "", "");
+    fs::write(path, "show 2\n").expect("update fixture");
+    assert_eq!(source(&alias), "show 2\n");
+}
+
+#[test]
+fn reports_the_existing_parse_error_without_writing() {
+    let fixture = Fixture::new();
+    for before in ["show [1,\n", "show 1\n# note\n"] {
+        let path = fixture.write("source.ngbl", before);
+        let human = fixture.invoke(&["check", "source.ngbl"]);
+        assert_eq!(human.status.code(), Some(1));
+        assert_output(
+            fixture.invoke(&["format", "source.ngbl"]),
+            1,
+            "",
+            str::from_utf8(&human.stderr).expect("human diagnostics are UTF-8"),
+        );
+        assert_eq!(source(&path), before);
+    }
+}
+
+#[test]
+fn formats_a_file_with_a_type_error() {
+    let fixture = Fixture::new();
+    let path = fixture.write("source.ngbl", "show 1+\"text\"\n");
+    let before = fixture.invoke(&["check", "source.ngbl"]);
+    assert_output(fixture.invoke(&["format", "source.ngbl"]), 0, "", "");
+    assert_eq!(source(&path), "show 1 + \"text\"\n");
+    let after = fixture.invoke(&["check", "source.ngbl"]);
+    assert_eq!(before.status.code(), Some(1));
+    assert_eq!(after.status.code(), Some(1));
+    let message = |output| {
+        String::from_utf8(output)
+            .expect("human diagnostics are UTF-8")
+            .split_once(": error: ")
+            .expect("position precedes the message")
+            .1
+            .to_owned()
+    };
+    assert_eq!(message(before.stderr), message(after.stderr));
+}
+
+#[test]
+fn canonicalizes_deformed_examples_and_benchmark_sources() {
+    let fixture = Fixture::new();
+    for directory in ["examples", "benches/workloads"] {
+        for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(directory))
+            .expect("enumerate checked-in programs")
+        {
+            let path = entry.expect("read program entry").path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("ngbl") {
+                continue;
+            }
+            let canonical = source(&path);
+            let fixture_path = fixture.write("source.ngbl", &canonical);
+            assert_output(
+                fixture.invoke(&["format", "source.ngbl", "--check"]),
+                0,
+                "",
+                "",
+            );
+            let deformed: String = canonical
+                .lines()
+                .map(|line| format!("\t{} \t\r\n", line.trim_start()))
+                .collect();
+            fs::write(&fixture_path, deformed).expect("deform fixture");
+            assert_output(fixture.invoke(&["format", "source.ngbl"]), 0, "", "");
+            assert_eq!(source(&fixture_path), canonical, "{}", path.display());
+            assert_output(fixture.invoke(&["format", "source.ngbl"]), 0, "", "");
+            assert_eq!(source(&fixture_path), canonical, "{}", path.display());
+        }
+    }
+}
+
+#[test]
+fn formatted_program_has_the_same_native_output() {
+    let fixture = Fixture::new();
+    let input = "let data=[\n 1, 2, 3,]\nlet result=from item in data\ntransform each item*2\nend from\nshow result\n";
+    fixture.write("source.ngbl", input);
+    assert_output(
+        fixture.invoke(&["run", "source.ngbl"]),
+        0,
+        "[2, 4, 6]\n",
+        "",
+    );
+    assert_output(fixture.invoke(&["format", "source.ngbl"]), 0, "", "");
+    assert_output(
+        fixture.invoke(&["run", "source.ngbl"]),
+        0,
+        "[2, 4, 6]\n",
+        "",
+    );
+}
+
+#[test]
+fn formatter_argument_and_read_failures_use_standard_error() {
+    let fixture = Fixture::new();
+    for (args, code, message) in [
+        (&["format"][..], 2, "usage:"),
+        (&["format", "source.ngbl", "--unknown"][..], 2, "usage:"),
+        (
+            &["format", "source.txt"][..],
+            1,
+            "must use the .ngbl extension",
+        ),
+        (
+            &["format", "missing.ngbl"][..],
+            1,
+            "could not read 'missing.ngbl'",
+        ),
+    ] {
+        let output = fixture.invoke(args);
+        assert_eq!(output.status.code(), Some(code));
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(message));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn rewriting_through_a_symbolic_link_preserves_the_link_and_mode() {
+    let fixture = Fixture::new();
+    let target = fixture.write("target.ngbl", "show   1");
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).expect("set fixture mode");
+    let link = fixture.path("link.ngbl");
+    symlink("target.ngbl", &link).expect("create relative symlink");
+    assert_output(fixture.invoke(&["format", "link.ngbl"]), 0, "", "");
+    assert_eq!(
+        fs::read_link(link).expect("read symbolic link"),
+        Path::new("target.ngbl")
+    );
+    assert_eq!(
+        fs::metadata(&target)
+            .expect("get file mode")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o640
+    );
+    assert_eq!(source(&target), "show 1\n");
+}
