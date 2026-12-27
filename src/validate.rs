@@ -1,17 +1,20 @@
 mod marks;
 mod operands;
+mod resources;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, FieldUpdate, FileId,
-    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, Mark, Module, Name, Program,
-    Read, Record, RecordId, START_FILE, Stage, Statement, Try, TryBlock, TryHeader, Update, Use,
-    ValueType,
+    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, Mark, Module, Name, Place,
+    Program, Read, Record, RecordId, START_FILE, Stage, Statement, Try, TryBlock, TryHeader,
+    Update, Use, ValueType, look_needs_name,
 };
 use crate::ownership::{self, Declared};
 use crate::{Diagnostic, Position};
+
+use resources::require_no_look;
 
 pub(crate) use crate::ast::Type;
 
@@ -25,6 +28,7 @@ pub(crate) struct FunctionId(pub usize);
 pub(crate) struct Callee {
     pub id: FunctionId,
     pub used_file: Option<Rc<str>>,
+    pub marks: Rc<[Option<Mark>]>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -42,6 +46,11 @@ pub(crate) enum Value {
     Boolean(bool),
     Binding(BindingId),
     Change {
+        id: BindingId,
+        lent: bool,
+    },
+    Give(BindingId),
+    Look {
         id: BindingId,
         lent: bool,
     },
@@ -188,6 +197,10 @@ pub(crate) enum ValidatedStatement {
         value: TypedExpression,
         exit: FailureExit,
     },
+    Release {
+        id: BindingId,
+        position: Position,
+    },
 }
 
 pub(crate) struct ValidatedTry {
@@ -225,10 +238,6 @@ pub(crate) struct Argument {
 
 pub(crate) struct DeclaredName {
     pub text: String,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the resource checks will read it")
-    )]
     pub kind: Type,
     pub position: Position,
 }
@@ -247,6 +256,7 @@ enum Holder {
     Name,
     LentForLooking,
     LentForChanging,
+    View { owner: BindingId, lent: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -327,6 +337,8 @@ fn check_duplicate_keys(entries: &[(TypedExpression, TypedExpression)]) -> Resul
             }
             Value::Binding(_)
             | Value::Change { .. }
+            | Value::Give(_)
+            | Value::Look { .. }
             | Value::Binary { .. }
             | Value::Call { .. }
             | Value::Try(_)
@@ -402,6 +414,7 @@ fn always_returns(statements: &[ValidatedStatement]) -> bool {
         | ValidatedStatement::Set { .. }
         | ValidatedStatement::SetField { .. }
         | ValidatedStatement::Show(_)
+        | ValidatedStatement::Release { .. }
         | ValidatedStatement::While { .. }
         | ValidatedStatement::Repeat { .. }
         | ValidatedStatement::ForEach { .. } => false,
@@ -649,7 +662,8 @@ impl Validator {
         } = *update;
         let binding = self.updatable(&target)?;
         let (field, kind) = self.field_of(binding.kind, target.position, &field)?;
-        let value = self.whole_expression(value)?;
+        require_no_look(&value)?;
+        let value = self.handed_value(value)?;
         self.require_type(&value, kind)?;
         Ok(ValidatedStatement::SetField {
             id: binding.id,
@@ -661,6 +675,7 @@ impl Validator {
 
     fn updatable(&self, name: &Name) -> Result<Binding, Diagnostic> {
         let binding = self.lookup(name)?;
+        self.require_no_view(binding, name)?;
         match binding.mutability {
             BindingKind::Fixed => Err(Diagnostic::ImmutableBinding {
                 position: name.position,
@@ -805,6 +820,7 @@ impl Validator {
         types: Option<(KeyType, ValueType)>,
     ) -> Result<ValueType, Diagnostic> {
         let Some((_, expected)) = types else {
+            self.require_placeable(value, Place::Dictionary)?;
             return dictionary_value_type(value);
         };
         self.require_type(value, expected.kind())?;
@@ -888,6 +904,7 @@ impl Validator {
         for (index, item) in items.into_iter().enumerate() {
             let value = self.expression(item)?;
             if index == 0 {
+                self.require_placeable(&value, Place::List)?;
                 item_type = match value.kind {
                     Type::Text => ItemType::Text,
                     Type::Record(id) => ItemType::Record(id),
@@ -1026,6 +1043,7 @@ impl Validator {
             } => self.dictionary_update(source, key, operation),
             ExpressionKind::Name(name) => self.binding_read(name),
             ExpressionKind::Marked(mark, _) => Err(mark.needs_name(position)),
+            ExpressionKind::Look(_) => Err(look_needs_name(position)),
             ExpressionKind::List(items) => self.list(items),
             ExpressionKind::ListLength(source) => self.length(source, position),
             ExpressionKind::ListItem { index, source } => self.list_item(index, source),
@@ -1168,7 +1186,9 @@ impl Validator {
         let arguments = self.call_arguments(&function, arguments, signature.parameters)?;
         let handler = match handler {
             Handler::Fallback(fallback) => {
-                TypedHandler::Fallback(self.checked_operand(fallback, signature.result)?)
+                let fallback = self.checked_operand(fallback, signature.result)?;
+                self.require_new_fallback(&fallback)?;
+                TypedHandler::Fallback(fallback)
             }
             Handler::PassOn(passed) => {
                 self.require_same_failure(&function, signature.failure, passed)?;
@@ -1506,6 +1526,7 @@ impl Validator {
             Statement::Try(block) => self.try_statement(block),
             Statement::Return(value) => self.return_statement(value),
             Statement::Fail(fail) => self.fail_statement(fail),
+            Statement::Release(name) => self.release_statement(name),
             Statement::Function(function) => Err(misplaced(&function.name, "functions")),
             Statement::Record(record) => Err(misplaced(&record.name, "records")),
         }
@@ -1519,8 +1540,9 @@ impl Validator {
         value: Expression,
     ) -> Result<ValidatedStatement, Diagnostic> {
         self.require_available(&name)?;
-        let value = self.whole_expression(value)?;
-        let id = self.declare(name, kind, value.kind)?;
+        let value = self.handed_value(value)?;
+        let holder = self.holder_of(&value, kind, &name)?;
+        let id = self.declare_held(name, kind, value.kind, holder)?;
         Ok(ValidatedStatement::Declare { id, value })
     }
 
@@ -1531,8 +1553,10 @@ impl Validator {
         value: Expression,
     ) -> Result<ValidatedStatement, Diagnostic> {
         let binding = self.updatable(&name)?;
-        let value = self.whole_expression(value)?;
+        require_no_look(&value)?;
+        let value = self.handed_value(value)?;
         self.require_type(&value, binding.kind)?;
+        self.require_no_copy(&value)?;
         Ok(ValidatedStatement::Set {
             id: binding.id,
             position: name.position,
@@ -1641,6 +1665,7 @@ impl Validator {
             ));
         };
         self.require_type(&value, enclosing.result)?;
+        self.require_returnable(&value)?;
         let can_fail = enclosing.failure.is_some();
         Ok(ValidatedStatement::Return { value, can_fail })
     }
@@ -1666,6 +1691,7 @@ impl Validator {
                 format!("expected a record, found {}", self.label(value.kind)),
             ));
         };
+        self.require_placeable(&value, Place::Failure)?;
         if let Some(enclosing) = &self.enclosing
             && enclosing.failure.is_none()
         {
@@ -1853,7 +1879,8 @@ fn check_declared_names(uses: &[Use], statements: &[Statement]) -> Result<(), Di
             | Statement::ForEach(_)
             | Statement::Try(_)
             | Statement::Return(_)
-            | Statement::Fail(_) => continue,
+            | Statement::Fail(_)
+            | Statement::Release(_) => continue,
         };
         if !names.insert(name.text.as_str()) {
             return Err(Diagnostic::DuplicateName {
@@ -1936,6 +1963,7 @@ impl Validator {
             program.first_record,
         )?;
         self.declare_records(file, records);
+        self.check_record_uses(&program.record_uses)?;
         self.declare_functions(file, &statements);
         let mut top_level = Vec::new();
         for statement in statements {
@@ -1991,16 +2019,22 @@ impl Validator {
             };
             let id = FunctionId(self.next_function);
             self.next_function += 1;
+            let parameters: Vec<_> = function
+                .parameters
+                .iter()
+                .map(|parameter| ParameterType {
+                    kind: parameter.kind,
+                    mark: parameter.mark.map(|(mark, _)| mark),
+                })
+                .collect();
+            let marks: Rc<[_]> = parameters.iter().map(|parameter| parameter.mark).collect();
             let signature = |used_file| Signature {
-                callee: Callee { id, used_file },
-                parameters: function
-                    .parameters
-                    .iter()
-                    .map(|parameter| ParameterType {
-                        kind: parameter.kind,
-                        mark: parameter.mark.map(|(mark, _)| mark),
-                    })
-                    .collect(),
+                callee: Callee {
+                    id,
+                    used_file,
+                    marks: Rc::clone(&marks),
+                },
+                parameters: parameters.clone(),
                 result: function.result,
                 failure: function.failure,
             };
@@ -2042,13 +2076,12 @@ pub(crate) fn validate_files(
         let top_level = validator
             .module(module, &mut functions)
             .map_err(|diagnostic| (file, diagnostic))?;
-        if cfg!(debug_assertions) {
-            let declared = Declared {
-                names: &validator.names,
-                records: &validator.records,
-            };
-            ownership::check(declared, &functions[checked..], &top_level);
-        }
+        let declared = Declared {
+            names: &validator.names,
+            records: &validator.records,
+        };
+        ownership::check(declared, &functions[checked..], &top_level)
+            .map_err(|diagnostic| (file, diagnostic))?;
         statements.extend(top_level);
     }
     Ok(ValidatedProgram {

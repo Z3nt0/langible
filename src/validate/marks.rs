@@ -21,6 +21,7 @@ impl Validator {
         };
         let action = match mark {
             Mark::Change => "changed",
+            Mark::Give => "given away",
         };
         Err(Diagnostic::syntax(
             name.position,
@@ -49,18 +50,25 @@ impl Validator {
         let binding = self.lookup(&name)?;
         self.require_mark_fits(mark, binding.kind, position)?;
         let value = TypedExpression {
-            value: Value::Change {
-                id: binding.id,
-                lent: binding.holder == Holder::LentForChanging,
+            value: match mark {
+                Mark::Change => Value::Change {
+                    id: binding.id,
+                    lent: binding.holder == Holder::LentForChanging,
+                },
+                Mark::Give => Value::Give(binding.id),
             },
             kind: binding.kind,
             position: name.position,
         };
         self.require_type(&value, parameter.kind)?;
-        if parameter.mark.is_none() {
-            return Err(mark.unwanted_by(&function.text, position));
+        match parameter.mark {
+            None => return Err(mark.unwanted_by(&function.text, position)),
+            Some(wanted) if wanted != mark => {
+                return Err(wanted.wanted_by(&function.text, &name.text, position));
+            }
+            Some(Mark::Change) => self.require_changeable(binding, &name)?,
+            Some(Mark::Give) => self.require_owned("give away", "give", binding, &name)?,
         }
-        self.require_changeable(binding, &name)?;
         self.mention(binding.id, Some(mark), &name)?;
         Ok(value)
     }
@@ -76,21 +84,13 @@ impl Validator {
         let Some(mark) = parameter.mark else {
             return Ok(());
         };
-        let Value::Binding(BindingId(id)) = value.value else {
-            return Err(mark.needs_name(value.position));
-        };
-        let name = &self.names[id].text;
-        Err(Diagnostic::syntax(
-            value.position,
-            match mark {
-                Mark::Change => {
-                    format!(
-                        "'{}' changes '{name}'; write 'change {name}'",
-                        function.text
-                    )
-                }
-            },
-        ))
+        match (mark, &value.value) {
+            (Mark::Change | Mark::Give, Value::Binding(id)) => {
+                Err(self.missing_mark(&function.text, mark, *id, value))
+            }
+            (Mark::Change, _) => Err(mark.needs_name(value.position)),
+            (Mark::Give, _) => Ok(()),
+        }
     }
 
     fn require_mark_fits(
@@ -108,21 +108,28 @@ impl Validator {
                 ),
             )),
             (Mark::Change, Type::List(_) | Type::Dictionary(..) | Type::Record(_)) => Ok(()),
+            (Mark::Give, _) => self.require_resource("give", kind, position),
         }
     }
 
     fn require_changeable(&self, binding: Binding, name: &Name) -> Result<(), Diagnostic> {
+        self.require_no_view(binding, name)?;
         let message = match (binding.holder, binding.mutability) {
             (Holder::LentForLooking, _) => format!(
                 "cannot change '{0}'; it was only lent for looking, so declare the parameter as 'change {0}: {1}'",
                 name.text,
                 self.spelling(binding.kind)
             ),
-            (Holder::Name | Holder::LentForChanging, BindingKind::Fixed) => format!(
-                "cannot change immutable binding '{}'; declare it with 'var' or 'Let ... start at' to allow updates",
-                name.text
-            ),
-            (Holder::Name | Holder::LentForChanging, BindingKind::Variable) => return Ok(()),
+            (Holder::Name | Holder::LentForChanging | Holder::View { .. }, BindingKind::Fixed) => {
+                format!(
+                    "cannot change immutable binding '{}'; declare it with 'var' or 'Let ... start at' to allow updates",
+                    name.text
+                )
+            }
+            (
+                Holder::Name | Holder::LentForChanging | Holder::View { .. },
+                BindingKind::Variable,
+            ) => return Ok(()),
         };
         Err(Diagnostic::syntax(name.position, message))
     }
@@ -138,6 +145,7 @@ impl Validator {
         let (mutability, holder) = match mark {
             None => (BindingKind::Fixed, Holder::LentForLooking),
             Some(Mark::Change) => (BindingKind::Variable, Holder::LentForChanging),
+            Some(Mark::Give) => (BindingKind::Fixed, Holder::Name),
         };
         let id = self.declare_held(name, mutability, kind, holder)?;
         Ok(ValidatedParameter { id, kind, mark })

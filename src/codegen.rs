@@ -359,6 +359,8 @@ fn expression(value: &TypedExpression) -> String {
         Value::Boolean(value) => value.to_string(),
         Value::Binding(id) => binding(value.kind, *id),
         Value::Change { id, lent } => exclusive_reference(*id, *lent),
+        Value::Give(id) => given(*id),
+        Value::Look { id, lent } => shared_reference(*id, *lent),
         Value::List(items) => list_literal(value.kind, items),
         Value::ListLength(source) => list_length(source, position),
         Value::ListItem { index, source } => list_item(index, source, position),
@@ -430,6 +432,20 @@ fn exclusive_reference(BindingId(id): BindingId, lent: bool) -> String {
         format!("&mut *_binding_{id}")
     } else {
         format!("&mut _binding_{id}")
+    }
+}
+
+#[inline(never)]
+fn given(BindingId(id): BindingId) -> String {
+    format!("_binding_{id}")
+}
+
+#[inline(never)]
+fn shared_reference(BindingId(id): BindingId, lent: bool) -> String {
+    if lent {
+        format!("&*_binding_{id}")
+    } else {
+        format!("&_binding_{id}")
     }
 }
 
@@ -536,8 +552,8 @@ fn call(
     Position { line, column }: Position,
 ) -> String {
     let mut values = Vec::with_capacity(arguments.len() + 1);
-    for argument in arguments {
-        let borrows = is_compound(argument.kind) && !matches!(argument.value, Value::Change { .. });
+    for (argument, mark) in arguments.iter().zip(function.marks.iter()) {
+        let borrows = is_compound(argument.kind) && mark.is_none();
         values.push(if borrows {
             reference(argument)
         } else {
@@ -842,7 +858,7 @@ fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<Bind
             | ValidatedStatement::Show(value)
             | ValidatedStatement::Return { value, .. }
             | ValidatedStatement::Fail { value, .. } => collect_changes(value, updated),
-            ValidatedStatement::ReadArgument { .. } => {}
+            ValidatedStatement::ReadArgument { .. } | ValidatedStatement::Release { .. } => {}
         }
     }
 }
@@ -1008,6 +1024,9 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
             ValidatedStatement::Fail { value, exit } => {
                 fail_statement(rust, value, *exit, bindings);
             }
+            ValidatedStatement::Release { id, .. } => {
+                rust.push_str(&format!("drop(_binding_{});\n", id.0));
+            }
         }
     }
 }
@@ -1088,8 +1107,13 @@ fn declaration(rust: &mut String, id: BindingId, value: &TypedExpression, bindin
     } else {
         ""
     };
+    let borrow = if matches!(value.value, Value::Look { .. }) {
+        "&"
+    } else {
+        ""
+    };
     rust.push_str(&format!(
-        "let {mutable}_binding_{}: {} = {};\n",
+        "let {mutable}_binding_{}: {borrow}{} = {};\n",
         id.0,
         value.kind.rust_type(),
         expression(value)
@@ -1158,8 +1182,13 @@ fn record(rust: &mut String, record: &Record) {
     for (index, field) in record.fields.iter().enumerate() {
         declarations.push_str(&format!("_field_{index}: {},\n", field.kind.rust_type()));
     }
+    let copied = if record.resource {
+        ""
+    } else {
+        "#[derive(Clone)]\n"
+    };
     rust.push_str(&format!(
-        "\n#[derive(Clone)]\nstruct {} {{\n{declarations}}}\n",
+        "\n{copied}struct {} {{\n{declarations}}}\n",
         Type::Record(record.id).rust_type()
     ));
 }
@@ -1188,6 +1217,7 @@ fn function(rust: &mut String, function: &ValidatedFunction, bindings: &Bindings
         .map(|ValidatedParameter { id, kind, mark }| {
             let borrow = match mark {
                 Some(Mark::Change) => "&mut ",
+                Some(Mark::Give) => "",
                 None if is_compound(*kind) => "&",
                 None => "",
             };
@@ -1232,10 +1262,14 @@ pub(crate) fn generate(program: &ValidatedProgram) -> String {
     for function in &program.functions {
         collect_updates(&function.body, &mut bindings.updated);
         for parameter in &function.parameters {
-            bindings.parameters.insert(parameter.id);
-            if parameter.mark == Some(Mark::Change) {
-                bindings.lent_for_changing.insert(parameter.id);
+            match parameter.mark {
+                Some(Mark::Give) => continue,
+                Some(Mark::Change) => {
+                    bindings.lent_for_changing.insert(parameter.id);
+                }
+                None => {}
             }
+            bindings.parameters.insert(parameter.id);
         }
     }
     let mut helpers = [PRELUDE, INPUTS, FILE_INPUT].concat();

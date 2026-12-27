@@ -8,7 +8,9 @@ impl TypedExpression {
             | Value::Integer(_)
             | Value::Boolean(_)
             | Value::Binding(_)
-            | Value::Change { .. } => Vec::new(),
+            | Value::Change { .. }
+            | Value::Give(_)
+            | Value::Look { .. } => Vec::new(),
             Value::List(items)
             | Value::Call {
                 arguments: items, ..

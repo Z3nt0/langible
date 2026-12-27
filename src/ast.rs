@@ -16,6 +16,15 @@ pub(crate) enum BindingKind {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum Mark {
     Change,
+    Give,
+}
+
+#[inline(never)]
+pub(crate) fn look_needs_name(position: Position) -> Diagnostic {
+    Diagnostic::syntax(
+        position,
+        "'look' needs the name of a resource; store the value with 'let' first",
+    )
 }
 
 impl Mark {
@@ -25,6 +34,7 @@ impl Mark {
             Self::Change => {
                 "'change' needs the name of a 'var' binding; store the value with 'var' first"
             }
+            Self::Give => "'give' needs the name of a resource; a new value needs no 'give'",
         };
         Diagnostic::syntax(position, message)
     }
@@ -34,6 +44,18 @@ impl Mark {
         let message = match self {
             Self::Change => {
                 format!("'{function}' does not change this argument; remove 'change'")
+            }
+            Self::Give => format!("'{function}' only looks at this argument; remove 'give'"),
+        };
+        Diagnostic::syntax(position, message)
+    }
+
+    #[inline(never)]
+    pub fn wanted_by(self, function: &str, name: &str, position: Position) -> Diagnostic {
+        let message = match self {
+            Self::Change => format!("'{function}' changes '{name}'; write 'change {name}'"),
+            Self::Give => {
+                format!("'{function}' takes ownership of '{name}'; write 'give {name}'")
             }
         };
         Diagnostic::syntax(position, message)
@@ -171,6 +193,7 @@ pub(crate) enum ExpressionKind {
     Boolean(bool),
     Name(Name),
     Marked(Mark, Name),
+    Look(Name),
     List(Vec<Expression>),
     ListLength(Box<Expression>),
     ListItem {
@@ -271,7 +294,8 @@ impl Expression {
             | ExpressionKind::Integer(_)
             | ExpressionKind::Boolean(_)
             | ExpressionKind::Name(_)
-            | ExpressionKind::Marked(..) => 1,
+            | ExpressionKind::Marked(..)
+            | ExpressionKind::Look(_) => 1,
             ExpressionKind::Dictionary(entries) => {
                 entries
                     .iter()
@@ -410,6 +434,20 @@ pub(crate) struct Record {
     pub id: RecordId,
     pub name: Name,
     pub fields: Vec<Field>,
+    pub resource: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Place {
+    List,
+    Dictionary,
+    Failure,
+}
+
+pub(crate) struct RecordUse {
+    pub record: RecordId,
+    pub place: Place,
+    pub position: Position,
 }
 
 pub(crate) struct FieldUpdate {
@@ -428,6 +466,7 @@ pub(crate) struct Program {
     pub statements: Vec<Statement>,
     pub record_names: Vec<Name>,
     pub first_record: usize,
+    pub record_uses: Vec<RecordUse>,
 }
 
 pub(crate) struct Module {
@@ -509,6 +548,7 @@ pub(crate) enum Statement {
     Try(Box<TryBlock>),
     Return(Expression),
     Fail(Box<Fail>),
+    Release(Name),
     Function(Function),
     Record(Record),
 }

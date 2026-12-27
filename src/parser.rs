@@ -3,8 +3,8 @@ use std::collections::{HashMap, VecDeque};
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, Field, FieldUpdate,
     ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Mark, Name,
-    Parameter, Program, Read, Record, RecordId, Stage, Statement, Try, TryBlock, TryHeader, Type,
-    Update, Use, ValueType,
+    Parameter, Place, Program, Read, Record, RecordId, RecordUse, Stage, Statement, Try, TryBlock,
+    TryHeader, Type, Update, Use, ValueType, look_needs_name,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -124,6 +124,7 @@ pub(crate) struct Parser<'a> {
     listed_records: HashMap<String, RecordId>,
     first_record: usize,
     record_names: Vec<Name>,
+    record_uses: Vec<RecordUse>,
     layout: Option<&'a mut Vec<LayoutMark>>,
 }
 
@@ -313,7 +314,12 @@ impl Parser<'_> {
         };
         self.take()?;
         self.require_word("to", "expected 'to' after dictionary key type")?;
-        Ok((key, self.value_type()?))
+        let position = self.position();
+        let value = self.value_type()?;
+        if let ValueType::Record(record) = value {
+            self.note_record(record, Place::Dictionary, position);
+        }
+        Ok((key, value))
     }
 
     fn value_type(&mut self) -> Result<ValueType, Diagnostic> {
@@ -347,7 +353,10 @@ impl Parser<'_> {
             Some("Integer") => ItemType::Integer,
             Some("Text") => ItemType::Text,
             Some(word) if is_record_name(word) => {
-                return Ok(ItemType::Record(self.record_reference()?));
+                let position = self.position();
+                let record = self.record_reference()?;
+                self.note_record(record, Place::List, position);
+                return Ok(ItemType::Record(record));
             }
             _ => {
                 return Err(Diagnostic::syntax(
@@ -363,6 +372,14 @@ impl Parser<'_> {
     fn record_reference(&mut self) -> Result<RecordId, Diagnostic> {
         let name = self.name()?;
         Ok(self.record_id(name))
+    }
+
+    fn note_record(&mut self, record: RecordId, place: Place, position: Position) {
+        self.record_uses.push(RecordUse {
+            record,
+            place,
+            position,
+        });
     }
 
     fn record_id(&mut self, name: Name) -> RecordId {
@@ -1252,15 +1269,53 @@ impl Parser<'_> {
     }
 
     fn argument_mark(&self) -> Option<Mark> {
-        let mark = self.front_word().and_then(mark_word)?;
-        let begins_value = match self.tokens.get(1).map(|token| &token.kind) {
-            Some(TokenKind::Word(word)) => begins_value(word) || self.ends_argument(2),
+        self.front_word()
+            .and_then(mark_word)
+            .filter(|_| self.value_follows(Self::ends_argument))
+    }
+
+    fn value_follows(&self, ends: impl Fn(&Self, usize) -> bool) -> bool {
+        match self.tokens.get(1).map(|token| &token.kind) {
+            Some(TokenKind::Word(word)) => begins_value(word) || ends(self, 2),
             Some(
                 TokenKind::Text(_) | TokenKind::Integer(_) | TokenKind::Symbol(Symbol::OpenBracket),
             ) => true,
             Some(TokenKind::Symbol(_) | TokenKind::Newline | TokenKind::EndOfFile) | None => false,
+        }
+    }
+
+    fn ends_statement(&self, offset: usize) -> bool {
+        matches!(
+            self.tokens.get(offset).map(|token| &token.kind),
+            Some(TokenKind::Newline | TokenKind::EndOfFile | TokenKind::Symbol(Symbol::Period))
+                | None
+        )
+    }
+
+    #[inline(never)]
+    fn handed_value(&mut self, depth: usize, style: BlockStyle) -> Result<Expression, Diagnostic> {
+        let gives = self.at_word("give");
+        if !(gives || self.at_word("look")) || !self.value_follows(Self::ends_statement) {
+            return self.statement_value(depth, style);
+        }
+        let position = self.take()?.position;
+        if self.front_word().is_none_or(is_reserved) || !self.ends_statement(1) {
+            return Err(if gives {
+                Mark::Give.needs_name(position)
+            } else {
+                look_needs_name(position)
+            });
+        }
+        let name = self.name()?;
+        if style == BlockStyle::Sentence {
+            self.finish_sentence()?;
+        }
+        let kind = if gives {
+            ExpressionKind::Marked(Mark::Give, name)
+        } else {
+            ExpressionKind::Look(name)
         };
-        begins_value.then_some(mark)
+        Expression::new(kind, position)
     }
 
     fn ends_argument(&self, offset: usize) -> bool {
@@ -1714,7 +1769,10 @@ impl Parser<'_> {
                 "expected a record name after 'fails with'",
             ));
         }
-        self.record_reference().map(Some)
+        let position = self.position();
+        let record = self.record_reference()?;
+        self.note_record(record, Place::Failure, position);
+        Ok(Some(record))
     }
 
     #[inline(never)]
@@ -1723,6 +1781,7 @@ impl Parser<'_> {
         opening: Position,
         depth: usize,
         style: BlockStyle,
+        resource: bool,
     ) -> Result<Statement, Diagnostic> {
         if depth > 0 {
             return Err(Diagnostic::syntax(
@@ -1756,7 +1815,12 @@ impl Parser<'_> {
             text: name.text.clone(),
             position: name.position,
         });
-        Ok(Statement::Record(Record { id, name, fields }))
+        Ok(Statement::Record(Record {
+            id,
+            name,
+            fields,
+            resource,
+        }))
     }
 
     fn record_name(&mut self) -> Result<Name, Diagnostic> {
@@ -1815,7 +1879,7 @@ impl Parser<'_> {
         let name = self.name()?;
         if !self.at_word("of") {
             self.require_word("to", "expected 'to' after update target")?;
-            let value = self.statement_value(depth, style)?;
+            let value = self.handed_value(depth, style)?;
             return Ok(Statement::Set { name, value });
         }
         self.take()?;
@@ -1824,7 +1888,7 @@ impl Parser<'_> {
         Ok(Statement::SetField(Box::new(FieldUpdate {
             field: name,
             target,
-            value: self.statement_value(depth, style)?,
+            value: self.handed_value(depth, style)?,
         })))
     }
 
@@ -2110,7 +2174,11 @@ impl Parser<'_> {
             "repeat" | "Repeat" => self.repeat_statement(position, depth, style),
             "for" => self.for_statement(position, depth),
             "function" | "Function" => self.function(position, depth, style),
-            "record" | "Record" => self.record(position, depth, style),
+            "record" | "Record" => self.record(position, depth, style, false),
+            "resource" | "Resource" if self.at_word("record") => {
+                self.resource_record(position, depth, style)
+            }
+            "release" | "Release" if self.front_word().is_some() => self.release_statement(style),
             _ => Err(unexpected_word(&word, position)),
         }
     }
@@ -2146,7 +2214,7 @@ impl Parser<'_> {
             }
             BlockStyle::Sentence => self.sentence_binding_kind()?,
         };
-        let value = self.statement_value(depth, style)?;
+        let value = self.handed_value(depth, style)?;
         Ok(Statement::Declare { kind, name, value })
     }
 
@@ -2194,6 +2262,26 @@ impl Parser<'_> {
     }
 
     #[inline(never)]
+    fn resource_record(
+        &mut self,
+        opening: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Statement, Diagnostic> {
+        self.take()?;
+        self.record(opening, depth, style, true)
+    }
+
+    #[inline(never)]
+    fn release_statement(&mut self, style: BlockStyle) -> Result<Statement, Diagnostic> {
+        let name = self.name()?;
+        if style == BlockStyle::Sentence {
+            self.finish_sentence()?;
+        }
+        Ok(Statement::Release(name))
+    }
+
+    #[inline(never)]
     fn fail_statement(
         &mut self,
         position: Position,
@@ -2216,6 +2304,7 @@ impl<'a> Parser<'a> {
             listed_records: HashMap::new(),
             first_record: 0,
             record_names: Vec::new(),
+            record_uses: Vec::new(),
             layout,
         }
     }
@@ -2326,6 +2415,7 @@ impl<'a> Parser<'a> {
             statements,
             record_names: self.record_names,
             first_record: self.first_record,
+            record_uses: self.record_uses,
         }
     }
 }
@@ -2468,6 +2558,7 @@ fn list_append(
 fn mark_word(word: &str) -> Option<Mark> {
     match word {
         "change" => Some(Mark::Change),
+        "give" => Some(Mark::Give),
         _ => None,
     }
 }
