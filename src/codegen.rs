@@ -800,7 +800,7 @@ fn collect_changes(expression: &TypedExpression, updated: &mut HashSet<BindingId
 fn collect_updates(statements: &[ValidatedStatement], updated: &mut HashSet<BindingId>) {
     for statement in statements {
         match statement {
-            ValidatedStatement::Set { id, value }
+            ValidatedStatement::Set { id, value, .. }
             | ValidatedStatement::SetField { id, value, .. } => {
                 updated.insert(*id);
                 collect_changes(value, updated);
@@ -952,10 +952,12 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                 file_read(rust, *id, path, *position);
             }
             ValidatedStatement::Declare { id, value } => declaration(rust, *id, value, bindings),
-            ValidatedStatement::Set { id, value } => {
+            ValidatedStatement::Set { id, value, .. } => {
                 rust.push_str(&assignment(&Target::binding(*id, bindings), value));
             }
-            ValidatedStatement::SetField { id, field, value } => {
+            ValidatedStatement::SetField {
+                id, field, value, ..
+            } => {
                 rust.push_str(&assignment(&Target::field(*id, *field), value));
             }
             ValidatedStatement::Show(value) => show(rust, value),

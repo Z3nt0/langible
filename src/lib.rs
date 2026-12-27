@@ -7,6 +7,8 @@ pub mod driver;
 mod files;
 mod formatter;
 mod lexer;
+#[cfg(test)]
+mod ownership;
 mod parser;
 mod prelude;
 mod validate;

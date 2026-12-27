@@ -79,7 +79,7 @@ impl Validator {
         let Value::Binding(BindingId(id)) = value.value else {
             return Err(mark.needs_name(value.position));
         };
-        let name = &self.names[id];
+        let name = &self.names[id].text;
         Err(Diagnostic::syntax(
             value.position,
             match mark {

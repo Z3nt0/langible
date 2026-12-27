@@ -150,10 +150,12 @@ pub(crate) enum ValidatedStatement {
     },
     Set {
         id: BindingId,
+        position: Position,
         value: TypedExpression,
     },
     SetField {
         id: BindingId,
+        position: Position,
         field: FieldId,
         value: TypedExpression,
     },
@@ -220,7 +222,13 @@ pub(crate) struct Argument {
     pub position: Position,
 }
 
+pub(crate) struct DeclaredName {
+    pub text: String,
+    pub position: Position,
+}
+
 pub(crate) struct ValidatedProgram {
+    pub names: Vec<DeclaredName>,
     pub records: Vec<Record>,
     pub arguments: Vec<Argument>,
     pub functions: Vec<ValidatedFunction>,
@@ -285,7 +293,7 @@ struct Validator {
     functions: HashMap<String, Signature>,
     scopes: Vec<HashMap<String, Binding>>,
     enclosing: Option<Enclosing>,
-    names: Vec<String>,
+    names: Vec<DeclaredName>,
     mentions: HashMap<BindingId, Option<Mark>>,
     open_stages: usize,
     next_function: usize,
@@ -638,6 +646,7 @@ impl Validator {
         self.require_type(&value, kind)?;
         Ok(ValidatedStatement::SetField {
             id: binding.id,
+            position: target.position,
             field,
             value,
         })
@@ -654,9 +663,12 @@ impl Validator {
         }
     }
 
-    fn allocate_id(&mut self, name: String) -> BindingId {
+    fn allocate_id(&mut self, name: &Name) -> BindingId {
         let id = BindingId(self.names.len());
-        self.names.push(name);
+        self.names.push(DeclaredName {
+            text: name.text.clone(),
+            position: name.position,
+        });
         id
     }
 
@@ -704,7 +716,7 @@ impl Validator {
         holder: Holder,
     ) -> Result<BindingId, Diagnostic> {
         self.require_available(&name)?;
-        let id = self.allocate_id(name.text.clone());
+        let id = self.allocate_id(&name);
         let binding = Binding {
             id,
             mutability,
@@ -1327,7 +1339,7 @@ impl Validator {
         let source = self.boxed_expression(source)?;
         self.require_type(&source, Type::List(ItemType::Integer))?;
         self.require_available(&item)?;
-        let id = self.allocate_id(item.text.clone());
+        let id = self.allocate_id(&item);
         let item_binding = Binding {
             id,
             mutability: BindingKind::Fixed,
@@ -1515,6 +1527,7 @@ impl Validator {
         self.require_type(&value, binding.kind)?;
         Ok(ValidatedStatement::Set {
             id: binding.id,
+            position: name.position,
             value,
         })
     }
@@ -2023,6 +2036,7 @@ pub(crate) fn validate_files(
         statements.extend(top_level);
     }
     Ok(ValidatedProgram {
+        names: validator.names,
         records: validator.records,
         arguments: validator.arguments,
         functions,
