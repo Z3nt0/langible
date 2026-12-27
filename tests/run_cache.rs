@@ -75,12 +75,19 @@ impl Workspace {
         command
             .arg("run")
             .arg(self.0.join("program.ngbl"))
-            .env("PATH", self.0.join("tools"))
+            .env("PATH", self.search_path())
             .env("TEST_REAL_RUSTC", &tools.real_rustc)
             .env("TEST_COMPILE_LOG", self.0.join("compiles"))
             .env("LANGIBLE_CACHE_DIR", self.cache())
             .env_remove("LANGIBLE_NO_CACHE");
         command
+    }
+
+    fn search_path(&self) -> std::ffi::OsString {
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let directories =
+            std::iter::once(self.0.join("tools")).chain(std::env::split_paths(&inherited));
+        std::env::join_paths(directories).expect("the search path can be joined")
     }
 
     fn run(&self) -> Output {
