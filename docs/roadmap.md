@@ -105,8 +105,10 @@ collection pipelines or async execution.
 The [baseline](development/performance.md#where-the-time-goes) led to the
 first optimization, which avoids copying lists and dictionaries where a program
 cannot tell the difference. The compiler now indexes dictionary keys to avoid
-scanning every entry. Reserve space for pipeline stages up front, then evaluate
-pipeline fusion against the
+scanning every entry and reserves space for each filter and transformation
+based on its input length.
+
+Evaluate pipeline fusion against the
 [eager pipeline contract](specs/numbers-and-collections.md#pipeline-contract).
 Any fusion must preserve output order, duplicates, and which checked error is
 reported when multiple stages can fail. Keep semantic regression cases alongside

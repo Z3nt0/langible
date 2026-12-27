@@ -426,13 +426,13 @@ fn collection(
         match stage {
             TypedStage::Keep(condition) => {
                 rust.push_str(&format!(
-                    "{{\nlet mut _next = Vec::<i64>::new();\nfor _binding_{item} in _items {{\nif {} {{ _next.push(_binding_{item}); }}\n}}\n_items = _next;\n}}\n",
+                    "{{\nlet mut _next = Vec::<i64>::with_capacity(_items.len());\nfor _binding_{item} in _items {{\nif {} {{ _next.push(_binding_{item}); }}\n}}\n_items = _next;\n}}\n",
                     expression(condition)
                 ));
             }
             TypedStage::Transform(value) => {
                 rust.push_str(&format!(
-                    "{{\nlet mut _next = Vec::<i64>::new();\nfor _binding_{item} in _items {{\n_next.push({});\n}}\n_items = _next;\n}}\n",
+                    "{{\nlet mut _next = Vec::<i64>::with_capacity(_items.len());\nfor _binding_{item} in _items {{\n_next.push({});\n}}\n_items = _next;\n}}\n",
                     expression(value)
                 ));
             }

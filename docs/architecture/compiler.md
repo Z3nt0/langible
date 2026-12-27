@@ -83,8 +83,11 @@ helpers are generic over the item type. Text items display with quotes and
 escapes, as in dictionaries. These decisions implement the
 [numeric/list contract](../specs/numbers-and-collections.md).
 
-Each query source is evaluated once. Eager stages use separate loops or a stable
-sort, retaining written order, duplicates, and error timing. Each query item has a
+Each query source is evaluated once. Filtering and transformation each reserve
+space for as many items as enter that stage. This avoids growing the output
+vector, though a selective filter can leave unused capacity. The loops still
+run separately, retaining written order, duplicates, and error timing. Taking
+items truncates the current vector and sorting remains stable. Each query item has a
 unique binding ID scoped to its per-item expressions; after transformation it
 denotes the next stage's value. No optimizer reorders these operations. Source AST
 depth and parser recursion are bounded to reject excessive expression nesting.

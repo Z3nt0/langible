@@ -61,9 +61,10 @@ only with each other.
   it took 411 ms, mostly spent scanning. The Rust version used a hash map and took
   36 ms. Langible now indexes keys with a hash map and keeps entries in insertion
   order for iteration and display.
-- **The pipeline builds a new list at each stage.** Reserving space for those
-  lists up front, along with removing copies, cut the time from 733 ms to 567 ms.
-  Rust took 262 ms in a single pass.
+- **The pipeline builds a new list for each filter and transformation.** Reserving
+  space up front, along with removing copies, cut the time from 733 ms to 567 ms.
+  Rust took 262 ms in a single pass. Langible now reserves space based on each
+  stage's input length and still runs the stages separately.
 - **Calls check the recursion limit and return a possible error.** Removing the
   limit check cut the time from 777 ms to 681 ms. Rust took 387 ms.
 - **Arithmetic pays for overflow checks in both languages.** Rust dropped from
