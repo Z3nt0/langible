@@ -275,7 +275,7 @@ fail at its original source position before any later failing item.
 
 Unit tests in `src/prelude.rs` check which runtime helpers are kept.
 `tests/runtime_helpers.rs` lists the exact helpers for programs that read
-arguments, read a file, or use a record. The execution
+arguments, read a file, use a record, or handle a failure. The execution
 suites check that every generated program still compiles.
 
 `tests/run_cache.rs` puts a wrapper named `rustc` on `PATH` and counts compilations.

@@ -162,8 +162,9 @@ record. The outer `Err` is a runtime error, which every call still passes on wit
 so `try` only ever sees the inner result. A `try` expression or block matches on that
 inner result. The validator decides where a failure goes: `fail with` and
 `otherwise fail` return it from the enclosing function, or at top level turn it into a
-runtime error at their source position. Functions that cannot fail generate the same
-Rust as before.
+runtime error at their source position. Failures add no runtime helper of their own.
+The display code of a record is kept only when the program shows it or its failure can
+stop the program.
 
 Blocks and expressions share one 128-level nesting budget in the parser. Recursive
 descent at that limit measured up to about 800 KiB of stack in debug builds and

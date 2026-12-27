@@ -1,6 +1,7 @@
 use langible::compile;
 
 const RECORD: &str = "record Road\n    name: Text\n    length: Integer\nend record\nlet road = Road(name: \"Mill\", length: 12)\n";
+const FALLIBLE: &str = "record Low\n    score: Integer\nend record\nfunction checked(score: Integer) returns Integer or fails with Low\n    if score < 0\n        fail with Low(score: score)\n    end if\n    return score\nend function\n";
 const ALWAYS: [&str; 5] = [
     "fn _ngbl_arguments",
     "fn _ngbl_error",
@@ -119,4 +120,33 @@ fn records_add_display_helpers_only_when_displayed() {
             ],
         );
     }
+}
+
+#[test]
+fn handled_failures_add_no_display_helpers() {
+    for program in [
+        "show try checked(1) otherwise 0",
+        "try checked(1) as score\nshow score\notherwise as problem\nshow score of problem\nend try",
+    ] {
+        assert_helpers(
+            &format!("{FALLIBLE}{program}"),
+            &[&["fn _ngbl_enter", "struct _NgblRecord0"]],
+        );
+    }
+}
+
+#[test]
+fn failures_that_can_stop_the_program_add_the_display_of_their_record() {
+    let display: [&[&str]; 2] = [
+        &DISPLAY,
+        &["impl _NgblField for _NgblRecord0", "struct _NgblRecord0"],
+    ];
+    assert_helpers(
+        &format!("{FALLIBLE}show try checked(1) otherwise fail"),
+        &[display[0], display[1], &["fn _ngbl_enter"]],
+    );
+    assert_helpers(
+        "record Low\n    score: Integer\nend record\nfail with Low(score: 1)",
+        &display,
+    );
 }
