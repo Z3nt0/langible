@@ -93,6 +93,21 @@ const RECOVERABLE_ERRORS: &[(&str, &str)] = &[
     ),
 ];
 
+const USE_LINES: &[(&str, &str)] = &[
+    (
+        "\n use   Student ,find_student  from\t\"people.ngbl\"\nuse total from \"../shared/./totals.ngbl\"\n\n\n\nlet x=total (1)\n",
+        "use Student, find_student from \"people.ngbl\"\nuse total from \"../shared/./totals.ngbl\"\n\nlet x = total(1)\n",
+    ),
+    (
+        "Use Student,find_student from \"people.ngbl\" .\n\n\n\nuse a from \"é 猫.ngbl\"\r\nShow 1 .",
+        "Use Student, find_student from \"people.ngbl\".\n\nuse a from \"é 猫.ngbl\"\nShow 1.\n",
+    ),
+    (
+        "use from ,use,Use from \"a.ngbl\"\nlet from=use (Use (from:1))\nshow from\n",
+        "use from, use, Use from \"a.ngbl\"\nlet from = use(Use(from: 1))\nshow from\n",
+    ),
+];
+
 fn assert_formats(cases: &[(&str, &str)]) {
     let fixture = Fixture::new();
     for &(before, after) in cases {
@@ -124,6 +139,59 @@ fn lays_out_records_and_read_statements() {
 #[test]
 fn lays_out_recoverable_errors() {
     assert_formats(RECOVERABLE_ERRORS);
+}
+
+#[test]
+fn lays_out_use_lines() {
+    assert_formats(USE_LINES);
+}
+
+#[test]
+fn formatting_reads_and_changes_only_the_named_file() {
+    let fixture = Fixture::new();
+    let used = fixture.write("people.ngbl", "function a() returns   Integer\n");
+    let start = fixture.write(
+        "report.ngbl",
+        "use a from \"people.ngbl\"\nuse b from \"missing.ngbl\"\nshow   a()\n",
+    );
+    assert_output(
+        fixture.invoke(&["format", "report.ngbl", "--check"]),
+        1,
+        "report.ngbl\n",
+        "",
+    );
+    assert_output(fixture.invoke(&["format", "report.ngbl"]), 0, "", "");
+    assert_eq!(
+        source(&start),
+        "use a from \"people.ngbl\"\nuse b from \"missing.ngbl\"\nshow a()\n"
+    );
+    assert_eq!(source(&used), "function a() returns   Integer\n");
+}
+
+#[test]
+fn malformed_use_lines_leave_the_file_unchanged() {
+    let fixture = Fixture::new();
+    for (text, expected) in [
+        (
+            "use a,\nb from \"people.ngbl\"\n",
+            "1:7: error: expected the names to use before 'from'",
+        ),
+        (
+            "use a from \"people.txt\"\n",
+            "1:12: error: a used file must have the .ngbl extension",
+        ),
+        (
+            "show   1\nuse a from \"people.ngbl\"\n",
+            "2:1: error: 'use' lines must come before every other statement",
+        ),
+    ] {
+        let path = fixture.write("report.ngbl", text);
+        let message = format!("report.ngbl:{expected}\n");
+        for command in ["format", "check"] {
+            assert_output(fixture.invoke(&[command, "report.ngbl"]), 1, "", &message);
+        }
+        assert_eq!(source(&path), text);
+    }
 }
 
 #[test]

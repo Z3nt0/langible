@@ -84,6 +84,14 @@ fn token_soup(rng: &mut SplitMix64) -> String {
         &[
             "removing", "first", "last", "item", "length", "of", "at", "position",
         ],
+        &[
+            "use",
+            "Use",
+            "use x from",
+            "from \"x.ngbl\"",
+            "from \"../x.ngbl\"",
+            "from \"x.txt\"",
+        ],
         &["record", "Record", "Student", "Student(", "x:", "of x"],
         &[
             "try",

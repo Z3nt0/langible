@@ -102,6 +102,18 @@ fn formatting_preserves_recoverable_errors() {
     }
 }
 
+#[test]
+fn formatting_preserves_use_lines() {
+    for source in [
+        "use a ,b from \"people.ngbl\"\n\n\nshow a (b (1))\n",
+        "Use from,use from \"../a b.ngbl\" .\nuse x from \"x.ngbl\"\nlet use=1\nShow use .\n",
+    ] {
+        let error = compile_with_fixed_positions(source).expect_err("the source has no files");
+        assert!(error.starts_with("cannot find file"), "{error}");
+        assert_same_program(source, source);
+    }
+}
+
 fn plain_literal(rest: &str) -> Option<(String, usize)> {
     let mut value = String::new();
     let mut characters = rest.char_indices();
