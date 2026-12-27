@@ -107,6 +107,26 @@ fn builds_an_independent_executable_without_running_it() {
     );
 }
 
+#[cfg(all(target_arch = "x86_64", windows, target_env = "gnu"))]
+#[test]
+fn built_programs_keep_a_two_mebibyte_main_stack() {
+    let directory = TestDirectory::new();
+    let source = directory.source("show 1\n");
+    let output = invoke("build", &source);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let image = fs::read(directory.executable("source & café")).expect("the binary is readable");
+    let number = |start: usize, length: usize| {
+        image[start..start + length]
+            .iter()
+            .rev()
+            .fold(0_usize, |value, byte| value << 8 | usize::from(*byte))
+    };
+    let pe_header = number(0x3c, 4);
+    assert_eq!(&image[pe_header..pe_header + 4], b"PE\0\0");
+    let optional_header = pe_header + 24;
+    assert_eq!(number(optional_header + 72, 8), 2 * 1024 * 1024);
+}
+
 #[test]
 fn checks_without_a_native_toolchain() {
     let directory = TestDirectory::new();

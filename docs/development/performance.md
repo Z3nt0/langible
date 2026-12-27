@@ -96,11 +96,35 @@ Run `cargo bench --locked --offline --bench runtime -- --compile` to measure
 all workloads and examples. See the [measurement notes](testing.md#performance)
 for the limits of the link estimate.
 
-The generator now copies constant list data from a slice into an owned vector.
-In alternating Windows GNU builds, this halved the processor time that `rustc`
-and the linker spend on the two programs with 1,000-item lists.
-Lists with computed items retain their original evaluation order. The compiler
-still builds each program with `opt-level=2` and the platform's default linker.
+These changes were kept. The [compiler architecture](../architecture/compiler.md)
+has their rules.
+
+- **Constant lists are copied from a slice.** This halved the processor time that
+  `rustc` and the linker spend on the two programs with 1,000-item lists. Lists
+  with computed items keep their original evaluation order.
+- **Programs contain only the runtime helpers they use.** Object generation used
+  25% less processor time for startup and 7% less for counting.
+- **Windows GNU builds link with the bundled LLD.** Startup and calls each built in
+  17% less time. This does not affect MSVC builds.
+- **`run` reuses an unchanged executable.** A repeated run of the functions example
+  used about 85% less processor time than compiling it again. The first run of a
+  program uses slightly more, because it also asks for the `rustc` version and
+  copies the executable.
+
+These settings were tried and rejected:
+
+| Setting | Result |
+| --- | --- |
+| `opt-level=1` | Some builds were faster, but arithmetic and search ran about 43% slower and calls about 30% slower |
+| `codegen-units=1` | Used less processor time, but counting took 24% longer to build because less work ran in parallel |
+| `debuginfo=0` | No repeatable change; this is already the default |
+| `strip=debuginfo`, `strip=symbols` | No repeatable change in time; executables shrank from about 4.9 MB to 1.2 MB and 0.9 MB |
+| `--cap-lints=allow` | No repeatable change |
+| `link-arg=-fuse-ld=lld` | The bundled GCC still used GNU `ld` |
+
+These results come from interleaved builds on a busy Windows GNU machine with an
+AMD Ryzen 5 5600H and Rust 1.100.1. They are not comparable with the tables above.
+MSVC builds were not measured.
 
 ## How the comparison works
 

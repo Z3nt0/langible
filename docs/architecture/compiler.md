@@ -254,6 +254,17 @@ is on the output filesystem, so a hard link can publish without overwriting an
 existing path. Run staging is in the system temporary directory. Cleanup is
 explicit, including failure paths, and cleanup errors are reported.
 
+### Windows GNU linker
+
+When Langible is built for `x86_64-pc-windows-gnu`, the driver asks `rustc` to
+invoke its bundled `rust-lld` directly instead of going through GCC to GNU `ld`.
+Both [`linker` and `linker-flavor=ld.lld`](https://doc.rust-lang.org/rustc/codegen-options/index.html#linker-flavor)
+are stable options. LLD would reserve 1 MiB for the main thread's stack, so the
+driver requests the 2 MiB that GNU `ld` reserves. If that compilation fails, the
+driver compiles again with the default linker. A Langible built for GNU but used
+with an MSVC `rustc` should reach this fallback on every build, so build both for
+the same target. Other targets use the default linker.
+
 ### Executable cache
 
 `run` keeps the executables it builds and reuses one when nothing that affects it
@@ -280,8 +291,8 @@ A new entry is written to its own directory and then renamed into place, so
 simultaneous runs never use a partial entry. The cache keeps the 32 newest entries.
 A failure to read or write the cache does not stop a run or print a message; the
 program is compiled as usual. The record does not cover changes to the native
-linker or its libraries. Set `LANGIBLE_NO_CACHE` or delete the directory after
-changing those.
+linker or its libraries, or say whether the fallback linker was used. Set
+`LANGIBLE_NO_CACHE` or delete the directory after changing those.
 
 The CLI maps frontend errors back to the original `.ngbl` path and character
 position. Backend failures are reported as toolchain failures without displaying

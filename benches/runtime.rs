@@ -49,7 +49,7 @@ impl Samples {
 }
 
 fn compile_rust(source: &Path, output: &Path) -> BenchResult<()> {
-    // Matches the driver's flags. Overflow checks make both programs stop on
+    // Matches the driver's optimization level. Overflow checks make both programs stop on
     // overflow, which Langible always does.
     let status = Command::new("rustc")
         .args(["--edition=2024", "-C", "opt-level=2"])

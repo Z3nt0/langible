@@ -264,8 +264,11 @@ suites check that every generated program still compiles.
 It covers reuse with unchanged output and exit status, different arguments for one
 cached executable, a changed program, another `rustc` version, damaged entries,
 opting out, an unusable directory, and simultaneous runs. Five of its original seven
-tests first failed because every run compiled.
-The opt-out and unusable-directory tests passed before the cache existed. The other
+tests first failed because every run compiled. The opt-out and unusable-directory
+tests passed before the cache existed. A later test makes the wrapper reject the
+bundled linker and expects the default linker to be used; it first failed with a
+native compilation error. On Windows GNU, `tests/cli.rs` also checks that built
+programs reserve a 2 MiB main stack, which first failed at 1 MiB. The other
 suites set `LANGIBLE_NO_CACHE=1`, so they always compile and leave the user's cache
 alone.
 

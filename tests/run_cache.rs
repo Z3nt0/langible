@@ -10,6 +10,9 @@ use std::io::Write;
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let real = std::env::var_os("TEST_REAL_RUSTC").expect("the real rustc is set");
+    if std::env::var_os("TEST_REJECT_LLD").is_some() && args.iter().any(|arg| arg == "linker=rust-lld") {
+        std::process::exit(1);
+    }
     let status = std::process::Command::new(real).args(&args).status().expect("rustc starts");
     if args.iter().any(|arg| arg == "-vV") {
         if let Some(suffix) = std::env::var_os("TEST_VERSION_SUFFIX") {
@@ -266,6 +269,19 @@ fn opting_out_compiles_every_time_and_stores_nothing() {
         assert_eq!(workspace.compilations(), compilations);
     }
     assert!(!workspace.cache().exists());
+}
+
+#[test]
+fn a_run_succeeds_when_the_bundled_linker_does_not_work() {
+    let workspace = Workspace::new();
+    workspace.write("show 1");
+    let output = workspace
+        .command()
+        .env("TEST_REJECT_LLD", "1")
+        .output()
+        .expect("the compiler starts");
+    assert_output(&output, 0, "1\n", "");
+    assert_eq!(workspace.compilations(), 1);
 }
 
 #[test]

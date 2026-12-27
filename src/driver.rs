@@ -4,7 +4,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::CompiledProgram;
@@ -17,6 +17,18 @@ const RUSTC_FLAGS: [&str; 4] = [
     "-C",
     "opt-level=2",
 ];
+
+#[cfg(all(target_arch = "x86_64", windows, target_env = "gnu"))]
+const LINKER_FLAGS: &[&str] = &[
+    "-C",
+    "linker=rust-lld",
+    "-C",
+    "linker-flavor=ld.lld",
+    "-C",
+    "link-arg=--stack=2097152",
+];
+#[cfg(not(all(target_arch = "x86_64", windows, target_env = "gnu")))]
+const LINKER_FLAGS: &[&str] = &[];
 
 static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(0);
 
@@ -161,19 +173,32 @@ fn native_compile(program: &CompiledProgram, directory: &Path) -> Result<PathBuf
     fs::write(&source, program.rust_source())
         .map_err(|error| file_error("write generated source", &source, error))?;
     let executable = directory.join(format!("program{}", std::env::consts::EXE_SUFFIX));
-    let output = Command::new("rustc")
-        .args(RUSTC_FLAGS)
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .map_err(DriverError::StartRustc)?;
-    if !output.status.success() {
+    let mut status = invoke_rustc(&source, &executable, LINKER_FLAGS)?;
+    if !status.success() && !LINKER_FLAGS.is_empty() {
+        status = invoke_rustc(&source, &executable, &[])?;
+    }
+    if !status.success() {
         return Err(DriverError::NativeCompilation {
-            exit_code: output.status.code(),
+            exit_code: status.code(),
         });
     }
     Ok(executable)
+}
+
+fn invoke_rustc(
+    source: &Path,
+    executable: &Path,
+    linker_flags: &[&str],
+) -> Result<ExitStatus, DriverError> {
+    let output = Command::new("rustc")
+        .args(RUSTC_FLAGS)
+        .args(linker_flags)
+        .arg(source)
+        .arg("-o")
+        .arg(executable)
+        .output()
+        .map_err(DriverError::StartRustc)?;
+    Ok(output.status)
 }
 
 pub fn build(program: &CompiledProgram, output: &Path) -> Result<(), DriverError> {
@@ -197,7 +222,8 @@ pub fn build(program: &CompiledProgram, output: &Path) -> Result<(), DriverError
 }
 
 pub fn run(program: &CompiledProgram, arguments: &[OsString]) -> Result<i32, DriverError> {
-    let Some(entry) = cache::Entry::locate(&RUSTC_FLAGS, program.rust_source()) else {
+    let flags = [&RUSTC_FLAGS, LINKER_FLAGS].concat();
+    let Some(entry) = cache::Entry::locate(&flags, program.rust_source()) else {
         return compile_and_run(program, arguments, |_| {});
     };
     let query = start_version_query();
