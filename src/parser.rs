@@ -1,9 +1,9 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Field, FieldUpdate, Function,
-    Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Program, Record,
-    RecordId, Stage, Statement, Type, Update, ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Field, FieldUpdate, ForEach,
+    Function, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter, Program, Read,
+    Record, RecordId, Stage, Statement, Type, Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -1731,12 +1731,12 @@ impl Parser<'_> {
         let (item, value) = self.loop_names()?;
         let source = self.loop_source(depth)?;
         let body = self.body(BlockKind::For, opening, depth, BlockStyle::Compact)?;
-        Ok(Statement::ForEach {
+        Ok(Statement::ForEach(Box::new(ForEach {
             item,
             value,
             source,
             body,
-        })
+        })))
     }
 
     #[inline(never)]
@@ -1820,13 +1820,13 @@ impl Parser<'_> {
         if style == BlockStyle::Sentence {
             self.finish_sentence()?;
         }
-        Ok(Statement::Read {
+        Ok(Statement::Read(Box::new(Read {
             position,
             name,
             input,
             kind,
             type_position,
-        })
+        })))
     }
 
     fn statement(&mut self, depth: usize) -> Result<Statement, Diagnostic> {

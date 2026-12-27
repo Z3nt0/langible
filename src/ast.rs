@@ -369,14 +369,23 @@ pub(crate) enum Input {
     File(Box<Expression>),
 }
 
+pub(crate) struct Read {
+    pub position: Position,
+    pub name: Name,
+    pub input: Input,
+    pub kind: Type,
+    pub type_position: Position,
+}
+
+pub(crate) struct ForEach {
+    pub item: Name,
+    pub value: Option<Name>,
+    pub source: Expression,
+    pub body: Vec<Statement>,
+}
+
 pub(crate) enum Statement {
-    Read {
-        position: Position,
-        name: Name,
-        input: Input,
-        kind: Type,
-        type_position: Position,
-    },
+    Read(Box<Read>),
     Declare {
         kind: BindingKind,
         name: Name,
@@ -400,12 +409,7 @@ pub(crate) enum Statement {
         count: Expression,
         body: Vec<Statement>,
     },
-    ForEach {
-        item: Name,
-        value: Option<Name>,
-        source: Expression,
-        body: Vec<Statement>,
-    },
+    ForEach(Box<ForEach>),
     Return(Expression),
     Function(Function),
     Record(Record),

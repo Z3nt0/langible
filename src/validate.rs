@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, FieldUpdate, Function, Input,
-    ItemType, KeyType, ListEnd, Name, Program, Record, RecordId, Stage, Statement, Update,
-    ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, FieldUpdate, ForEach,
+    Function, Input, ItemType, KeyType, ListEnd, Name, Program, Read, Record, RecordId, Stage,
+    Statement, Update, ValueType,
 };
 use crate::{Diagnostic, Position};
 
@@ -498,12 +498,13 @@ impl Validator {
         )
     }
 
-    fn update_field(&mut self, update: FieldUpdate) -> Result<ValidatedStatement, Diagnostic> {
+    #[inline(never)]
+    fn update_field(&mut self, update: Box<FieldUpdate>) -> Result<ValidatedStatement, Diagnostic> {
         let FieldUpdate {
             field,
             target,
             value,
-        } = update;
+        } = *update;
         let binding = self.updatable(&target)?;
         let (field, kind) = self.field_of(binding.kind, target.position, &field)?;
         let value = self.expression(value)?;
@@ -1117,14 +1118,15 @@ impl Validator {
         Ok(validated)
     }
 
-    fn read(
-        &mut self,
-        position: Position,
-        name: Name,
-        input: Input,
-        kind: Type,
-        type_position: Position,
-    ) -> Result<ValidatedStatement, Diagnostic> {
+    #[inline(never)]
+    fn read(&mut self, read: Box<Read>) -> Result<ValidatedStatement, Diagnostic> {
+        let Read {
+            position,
+            name,
+            input,
+            kind,
+            type_position,
+        } = *read;
         self.require_available(&name)?;
         match input {
             Input::Argument(number) => {
@@ -1167,16 +1169,10 @@ impl Validator {
 
     fn statement(&mut self, statement: Statement) -> Result<ValidatedStatement, Diagnostic> {
         match statement {
-            Statement::Read {
-                position,
-                name,
-                input,
-                kind,
-                type_position,
-            } => self.read(position, name, input, kind, type_position),
+            Statement::Read(read) => self.read(read),
             Statement::Declare { kind, name, value } => self.declaration(kind, name, value),
             Statement::Set { name, value } => self.update_binding(name, value),
-            Statement::SetField(update) => self.update_field(*update),
+            Statement::SetField(update) => self.update_field(update),
             Statement::Show(value) => self.show(value),
             Statement::If {
                 branches,
@@ -1184,12 +1180,7 @@ impl Validator {
             } => self.if_statement(branches, else_body),
             Statement::While { condition, body } => self.while_statement(condition, body),
             Statement::Repeat { count, body } => self.repeat_statement(count, body),
-            Statement::ForEach {
-                item,
-                value,
-                source,
-                body,
-            } => self.for_statement(item, value, source, body),
+            Statement::ForEach(for_each) => self.for_statement(for_each),
             Statement::Return(value) => self.return_statement(value),
             Statement::Function(function) => Err(misplaced(&function.name, "functions")),
             Statement::Record(record) => Err(misplaced(&record.name, "records")),
@@ -1278,13 +1269,13 @@ impl Validator {
     }
 
     #[inline(never)]
-    fn for_statement(
-        &mut self,
-        item: Name,
-        value: Option<Name>,
-        source: Expression,
-        body: Vec<Statement>,
-    ) -> Result<ValidatedStatement, Diagnostic> {
+    fn for_statement(&mut self, for_each: Box<ForEach>) -> Result<ValidatedStatement, Diagnostic> {
+        let ForEach {
+            item,
+            value,
+            source,
+            body,
+        } = *for_each;
         let source = self.expression(source)?;
         self.scoped(HashMap::new(), |this| {
             let (item, value) = this.loop_bindings(item, value, &source)?;
@@ -1400,7 +1391,7 @@ fn check_declared_names(statements: &[Statement]) -> Result<(), Diagnostic> {
         let name = match statement {
             Statement::Function(function) => &function.name,
             Statement::Record(record) => &record.name,
-            Statement::Read { .. }
+            Statement::Read(_)
             | Statement::Declare { .. }
             | Statement::Set { .. }
             | Statement::SetField(_)
@@ -1408,7 +1399,7 @@ fn check_declared_names(statements: &[Statement]) -> Result<(), Diagnostic> {
             | Statement::If { .. }
             | Statement::While { .. }
             | Statement::Repeat { .. }
-            | Statement::ForEach { .. }
+            | Statement::ForEach(_)
             | Statement::Return(_) => continue,
         };
         if !names.insert(name.text.as_str()) {
