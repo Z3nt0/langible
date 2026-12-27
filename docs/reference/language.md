@@ -428,10 +428,6 @@ Invalid arguments exit 2. Source diagnostics have the format
 
 ## Known discrepancies
 
-- The plain-wording contract lists `not` as contextual. The parser reserves it
-  under the Boolean rules and rejects it as a binding or function name.
-  [Plain wording](../specs/plain-wording.md#rules),
-  [Boolean expressions](../specs/functions-and-control-flow.md#boolean-expressions).
 - The plain-wording contract calls for a parentheses diagnostic when
   comparisons chain, and the dictionary contract puts `has key` at comparison
   precedence. The parser gives that diagnostic for `d has key k is true`.

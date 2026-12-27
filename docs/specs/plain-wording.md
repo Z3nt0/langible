@@ -87,15 +87,23 @@ This prints `found`, then `3`.
   be the direct operand of another comparison: `a is b is c` and `1 < 2 is true`
   are check errors that ask for parentheses. `(a is b) is c` is accepted.
 - The existing grouping rule applies: `not a is b` needs parentheses.
-- `is`, `not`, `equal`, `greater`, `than`, `least`, `repeat`, and `times` stay
+- `is`, `equal`, `greater`, `than`, `least`, `repeat`, and `times` stay
   contextual. A word after a complete operand is read as a comparison only when
   it is `is`. Bindings and functions with these names keep working.
+- `not` stays reserved, as the
+  [functions contract](functions-and-control-flow.md#boolean-expressions)
+  requires. It cannot name a binding or function.
 - `repeat count times` evaluates `count` once, before the first round. `count`
   must be an `Integer`. Zero runs no rounds. A negative count is a
   source-positioned runtime error at the count, matching `take`.
 - `repeat` has no loop counter. The body follows the existing block rules for
   scope, `set`, `return`, and nesting, and closes with `end repeat`, bare `end`,
   or, in the sentence form, `End.`.
+
+Specification correction, 2026-12-27: these rules first listed `not` among the
+contextual words. The functions contract had already reserved it, and the
+compiler rejects it as a name, so only this text was wrong. No program changes
+meaning.
 
 ## Decisions
 
