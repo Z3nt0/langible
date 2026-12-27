@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Field, FieldUpdate, ForEach,
-    Function, Handler, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name, Parameter,
-    Program, Read, Record, RecordId, Stage, Statement, Try, TryBlock, Type, Update, ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, Field, FieldUpdate,
+    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name,
+    Parameter, Program, Read, Record, RecordId, Stage, Statement, Try, TryBlock, TryHeader, Type,
+    Update, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -945,7 +946,7 @@ impl Parser<'_> {
         if self.at_word("fail") && !self.next_symbol(Symbol::OpenParen) {
             return Ok(Handler::PassOn(self.take()?.position));
         }
-        self.expression(NEGATE_OPERAND_PRECEDENCE, nesting + 1)
+        self.operand(NEGATE_OPERAND_PRECEDENCE, nesting + 1)
             .map(Handler::Fallback)
     }
 
@@ -1785,7 +1786,9 @@ impl Parser<'_> {
             branches.push(Branch { condition, body });
             let else_body = match ending {
                 BlockEnd::End | BlockEnd::Otherwise => None,
-                BlockEnd::Else => Some(self.body(BlockKind::If, opening, depth, style)?),
+                BlockEnd::Else => {
+                    Some(self.body(BlockKind::If, opening, depth, BlockPart::Last, style)?)
+                }
                 BlockEnd::ElseIf => {
                     header = "expected a newline after the 'else if' condition";
                     continue;
@@ -1815,9 +1818,10 @@ impl Parser<'_> {
         kind: BlockKind,
         opening: Position,
         depth: usize,
+        part: BlockPart,
         style: BlockStyle,
     ) -> Result<Vec<Statement>, Diagnostic> {
-        self.block(kind, opening, depth + 1, BlockPart::Last, style)
+        self.block(kind, opening, depth + 1, part, style)
             .map(|(body, _)| body)
     }
 
@@ -1828,22 +1832,33 @@ impl Parser<'_> {
         depth: usize,
         style: BlockStyle,
     ) -> Result<Statement, Diagnostic> {
-        let function = self.open_attempt()?;
-        let arguments = self.arguments(depth)?;
-        let value = self.success_name(style)?;
+        let mut block = self.try_header(opening, depth, style)?;
         let part = BlockPart::BeforeOtherwise;
-        let (success, _) = self.block(BlockKind::Try, opening, depth + 1, part, style)?;
-        let problem = self.problem_name(style)?;
-        let failure = self.body(BlockKind::Try, opening, depth, style)?;
-        Ok(Statement::Try(Box::new(TryBlock {
-            position: opening,
-            function,
-            arguments,
-            value,
-            success,
-            problem,
-            failure,
-        })))
+        block.success = self.body(BlockKind::Try, opening, depth, part, style)?;
+        block.problem = self.problem_name(style)?;
+        block.failure = self.body(BlockKind::Try, opening, depth, BlockPart::Last, style)?;
+        Ok(Statement::Try(block))
+    }
+
+    #[inline(never)]
+    fn try_header(
+        &mut self,
+        position: Position,
+        depth: usize,
+        style: BlockStyle,
+    ) -> Result<Box<TryBlock>, Diagnostic> {
+        let header = TryHeader {
+            position,
+            function: self.open_attempt()?,
+            arguments: self.arguments(depth)?,
+            value: self.success_name(style)?,
+        };
+        Ok(Box::new(TryBlock {
+            header,
+            success: Vec::new(),
+            problem: None,
+            failure: Vec::new(),
+        }))
     }
 
     #[inline(never)]
@@ -1880,7 +1895,7 @@ impl Parser<'_> {
     ) -> Result<Statement, Diagnostic> {
         let header = "expected a newline after the 'while' condition";
         let condition = self.condition(depth, style, header)?;
-        let body = self.body(BlockKind::While, opening, depth, style)?;
+        let body = self.body(BlockKind::While, opening, depth, BlockPart::Last, style)?;
         Ok(Statement::While { condition, body })
     }
 
@@ -1892,7 +1907,7 @@ impl Parser<'_> {
         style: BlockStyle,
     ) -> Result<Statement, Diagnostic> {
         let count = self.repeat_count(depth, style)?;
-        let body = self.body(BlockKind::Repeat, opening, depth, style)?;
+        let body = self.body(BlockKind::Repeat, opening, depth, BlockPart::Last, style)?;
         Ok(Statement::Repeat { count, body })
     }
 
@@ -1908,7 +1923,13 @@ impl Parser<'_> {
     fn for_statement(&mut self, opening: Position, depth: usize) -> Result<Statement, Diagnostic> {
         let (item, value) = self.loop_names()?;
         let source = self.loop_source(depth)?;
-        let body = self.body(BlockKind::For, opening, depth, BlockStyle::Compact)?;
+        let body = self.body(
+            BlockKind::For,
+            opening,
+            depth,
+            BlockPart::Last,
+            BlockStyle::Compact,
+        )?;
         Ok(Statement::ForEach(Box::new(ForEach {
             item,
             value,
@@ -2121,7 +2142,7 @@ impl Parser<'_> {
     ) -> Result<Statement, Diagnostic> {
         self.require_word("with", "expected 'with' and a record after 'fail'")?;
         let value = self.statement_value(depth, style)?;
-        Ok(Statement::Fail { value, position })
+        Ok(Statement::Fail(Box::new(Fail { value, position })))
     }
 }
 

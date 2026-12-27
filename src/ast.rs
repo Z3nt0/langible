@@ -206,7 +206,7 @@ pub(crate) struct Try {
 }
 
 pub(crate) enum Handler {
-    Fallback(Expression),
+    Fallback(Box<Expression>),
     PassOn(Position),
 }
 
@@ -412,14 +412,23 @@ pub(crate) struct ForEach {
     pub body: Vec<Statement>,
 }
 
-pub(crate) struct TryBlock {
+pub(crate) struct TryHeader {
     pub position: Position,
     pub function: Name,
     pub arguments: Vec<Expression>,
     pub value: Name,
+}
+
+pub(crate) struct TryBlock {
+    pub header: TryHeader,
     pub success: Vec<Statement>,
     pub problem: Option<Name>,
     pub failure: Vec<Statement>,
+}
+
+pub(crate) struct Fail {
+    pub value: Expression,
+    pub position: Position,
 }
 
 pub(crate) enum Statement {
@@ -450,10 +459,7 @@ pub(crate) enum Statement {
     ForEach(Box<ForEach>),
     Try(Box<TryBlock>),
     Return(Expression),
-    Fail {
-        value: Expression,
-        position: Position,
-    },
+    Fail(Box<Fail>),
     Function(Function),
     Record(Record),
 }
