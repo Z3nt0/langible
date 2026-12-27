@@ -192,6 +192,41 @@ Both settings take unsigned decimal integers. The case count must be positive.
 To replay a failure on the same checkout, set the seed and case count to the
 reported seed and one-based case number.
 
+## Recursion stack
+
+`tests/stack_headroom.rs` protects the
+[stack budget](../architecture/compiler.md) of recursive compiler functions. For
+each nesting form it compiles the deepest program within the limits and one with
+140 levels, on a thread with a 1 MiB stack. An overflow aborts the test binary and
+names the form, for example `thread 'dictionaries' has overflowed its stack`. Add an
+entry to `NESTINGS` for each new construct that can contain itself. If the guard
+fails, make the frames smaller; do not raise its stack size. The nesting tests in the
+other suites still run on the default test thread.
+
+To print the smallest stack each form needs, to within 4 KiB, run:
+
+```bash
+cargo test --locked --offline --test stack_headroom -- --ignored --nocapture
+```
+
+Add `--release` for optimized code. Each probe runs in a separate process because an
+overflow cannot be caught. On 2026-12-27, on Windows x64 with Rust 1.96.0, splitting
+the recursive functions reduced these debug results:
+
+| Form | Before | After |
+| --- | ---: | ---: |
+| `if` blocks | 1,939 KiB | 799 KiB |
+| `for each` blocks | 2,202 KiB | 795 KiB |
+| Calls | 1,935 KiB | 775 KiB |
+| `quotient` calls | 2,258 KiB | 791 KiB |
+| Lists | 2,011 KiB | 575 KiB |
+| Dictionaries | 1,875 KiB | 779 KiB |
+| Parentheses | 1,631 KiB | 579 KiB |
+| Records | 1,543 KiB | 615 KiB |
+
+The largest debug result across all forms fell from 2,258 KiB to 799 KiB. In
+release, measured with Rust 1.100.1, it fell from 355 KiB to 239 KiB.
+
 ## Developer preview
 
 Before announcing a preview, repeat the [preview guide](developer-preview.md) from

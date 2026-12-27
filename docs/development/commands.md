@@ -10,6 +10,7 @@ Run in this order:
 | --- | --- |
 | `cargo build --locked --offline` | Build the compiler |
 | `cargo test --locked --offline` | Run unit, integration, and documentation tests |
+| `cargo test --locked --offline --test stack_headroom -- --ignored --nocapture` | Optional: measure the [stack nested programs need](testing.md#recursion-stack) |
 | `cargo clippy --locked --offline --all-targets -- -D warnings` | Lint all targets |
 | `cargo check --locked --offline --all-targets` | Typecheck all targets |
 | `cargo fmt --check` | Verify Rust formatting |

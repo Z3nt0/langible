@@ -135,15 +135,29 @@ before looping, which gives the snapshot rule. `and`/`or` lower to Rust's
 short-circuiting operators.
 
 Blocks and expressions share one 128-level nesting budget in the parser. Recursive
-descent at that limit measured up to about 2 MiB of stack in debug builds and
-384 KiB in release, while the Windows main thread provides 1 MiB. The CLI therefore
-runs on a thread with a 16 MiB stack, so bounded input cannot overflow it in either
-profile. Library callers that pass maximally nested source must provide comparable
-stack. The nesting tests call the library from the default test thread, whose stack
-is smaller. They overflow if a function that recurses once per level, such as the
-parser's `primary` or the validator's and generator's `expression`, gets a larger
-stack frame. Put new expression forms in their own functions rather than inline in
-those.
+descent at that limit measured up to about 800 KiB of stack in debug builds and
+240 KiB in release, while the Windows main thread provides 1 MiB. The CLI runs on a
+thread with a 16 MiB stack, so bounded input cannot overflow it in either profile.
+Library callers that pass maximally nested source must provide at least 1 MiB,
+plus whatever their own calls use.
+
+A function that recurses once per level pays for its stack frame up to 128 times,
+and a debug build reserves space for the locals of every `match` arm at once. Keep
+these frames small:
+
+- The parser's `expression`, `primary`, `atom`, `word`, and `statement`, the
+  validator's `expression`, `value`, and `statement`, and the generator's
+  `expression` and `statements` only choose the next step. Put each new language
+  form in its own `#[inline(never)]` function, so its locals occupy the stack only
+  while that form is being compiled.
+- Move checks and messages that surround a nested call into functions that return
+  before the call.
+- Pass nested expressions and large statements as boxes instead of moving them out
+  in the dispatching function. `Read`, `ForEach`, and `FieldUpdate` are boxed in
+  the syntax tree because they would enlarge every `Statement`.
+
+A [guard test](../development/testing.md#recursion-stack) compiles nested programs
+with a 1 MiB stack and fails when these frames grow past it.
 
 Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)
