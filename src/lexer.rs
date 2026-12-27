@@ -109,25 +109,33 @@ impl Lexer<'_> {
 }
 
 pub(crate) fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
-    lex_tokens(source, |_| {})
+    let (tokens, error) = lex_until_error(source);
+    error.map_or(Ok(tokens), Err)
+}
+
+pub(crate) fn lex_until_error(source: &str) -> (Vec<Token>, Option<Diagnostic>) {
+    let mut tokens = Vec::new();
+    let error = lex_tokens(source, &mut tokens, |_| {}).err();
+    (tokens, error)
 }
 
 pub(crate) fn lex_spanned(source: &str) -> Result<(Vec<Token>, Vec<Range<usize>>), Diagnostic> {
+    let mut tokens = Vec::new();
     let mut spans = Vec::new();
-    let tokens = lex_tokens(source, |span| spans.push(span))?;
+    lex_tokens(source, &mut tokens, |span| spans.push(span))?;
     Ok((tokens, spans))
 }
 
 fn lex_tokens(
     source: &str,
+    tokens: &mut Vec<Token>,
     mut record_span: impl FnMut(Range<usize>),
-) -> Result<Vec<Token>, Diagnostic> {
+) -> Result<(), Diagnostic> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut lexer = Lexer {
         characters: source.char_indices().peekable(),
         position: Position { line: 1, column: 1 },
     };
-    let mut tokens = Vec::new();
     while let Some((start, character)) = lexer.characters.peek().copied() {
         let position = lexer.position;
         lexer.advance();
@@ -216,5 +224,5 @@ fn lex_tokens(
         position: lexer.position,
     });
     record_span(source.len()..source.len());
-    Ok(tokens)
+    Ok(())
 }

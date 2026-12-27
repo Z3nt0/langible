@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::ast::{
-    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, FieldUpdate, ForEach,
-    Function, Handler, Input, ItemType, KeyType, ListEnd, Name, Program, Read, Record, RecordId,
-    Stage, Statement, Try, TryBlock, TryHeader, Update, ValueType,
+    BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, FieldUpdate, FileId,
+    ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, Module, Name, Program, Read,
+    Record, RecordId, START_FILE, Stage, Statement, Try, TryBlock, TryHeader, Update, Use,
+    ValueType,
 };
 use crate::{Diagnostic, Position};
 
@@ -14,6 +16,12 @@ pub(crate) struct BindingId(pub usize);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct FunctionId(pub usize);
+
+#[derive(Clone)]
+pub(crate) struct Callee {
+    pub id: FunctionId,
+    pub used_file: Option<Rc<str>>,
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct FieldId(pub usize);
@@ -70,7 +78,7 @@ pub(crate) enum Value {
         right: Box<TypedExpression>,
     },
     Call {
-        function: FunctionId,
+        function: Callee,
         arguments: Vec<TypedExpression>,
     },
     Try(Box<TypedTry>),
@@ -87,7 +95,7 @@ pub(crate) enum Value {
 }
 
 pub(crate) struct TypedCall {
-    pub function: FunctionId,
+    pub function: Callee,
     pub arguments: Vec<TypedExpression>,
     pub position: Position,
 }
@@ -213,15 +221,16 @@ struct Binding {
     kind: Type,
 }
 
+#[derive(Clone)]
 struct Signature {
-    id: FunctionId,
+    callee: Callee,
     parameters: Vec<Type>,
     result: Type,
     failure: Option<RecordId>,
 }
 
 struct FallibleSignature {
-    id: FunctionId,
+    callee: Callee,
     parameters: Vec<Type>,
     result: Type,
     failure: RecordId,
@@ -233,14 +242,24 @@ struct Enclosing {
     failure: Option<RecordId>,
 }
 
+#[derive(Default)]
+struct Declarations {
+    records: HashMap<String, RecordId>,
+    functions: HashMap<String, Signature>,
+}
+
 struct Validator {
+    file_names: Vec<Rc<str>>,
+    declared: Vec<Declarations>,
     records: Vec<Record>,
+    record_files: Vec<FileId>,
     record_ids: HashMap<String, RecordId>,
     arguments: Vec<Argument>,
     functions: HashMap<String, Signature>,
     scopes: Vec<HashMap<String, Binding>>,
     enclosing: Option<Enclosing>,
     next_id: usize,
+    next_function: usize,
 }
 
 #[derive(Eq, Hash, PartialEq)]
@@ -377,9 +396,25 @@ impl Validator {
         }
     }
 
+    fn labels(&self, first: Type, second: Type) -> (String, String) {
+        let mut labels = (self.label(first), self.label(second));
+        if let (Some(first), Some(second)) = (record_in(first), record_in(second))
+            && first != second
+            && self.record(first).name.text == self.record(second).name.text
+        {
+            labels.0.push_str(&self.origin(first));
+            labels.1.push_str(&self.origin(second));
+        }
+        labels
+    }
+
+    fn origin(&self, RecordId(id): RecordId) -> String {
+        let FileId(file) = self.record_files[id as usize];
+        format!(" from \"{}\"", self.file_names[file])
+    }
+
     fn type_mismatch(&self, value: &TypedExpression, expected: Type) -> Diagnostic {
-        let expected_label = self.label(expected);
-        let found = self.label(value.kind);
+        let (expected_label, found) = self.labels(expected, value.kind);
         if matches!(&value.value, Value::List(items) if items.is_empty()) {
             let hint = match expected {
                 Type::List(ItemType::Text) => Some("an empty text list"),
@@ -1002,7 +1037,7 @@ impl Validator {
         &self,
         name: &Name,
         found: usize,
-    ) -> Result<(FunctionId, Vec<Type>, Type), Diagnostic> {
+    ) -> Result<(Callee, Vec<Type>, Type), Diagnostic> {
         let signature = self.signature(name)?;
         if signature.failure.is_some() {
             return Err(Diagnostic::syntax(
@@ -1014,7 +1049,7 @@ impl Validator {
             ));
         }
         let parameters = parameters(signature, name, found)?;
-        Ok((signature.id, parameters, signature.result))
+        Ok((signature.callee.clone(), parameters, signature.result))
     }
 
     fn signature(&self, name: &Name) -> Result<&Signature, Diagnostic> {
@@ -1065,7 +1100,7 @@ impl Validator {
             }
         };
         let call = TypedCall {
-            function: signature.id,
+            function: signature.callee,
             arguments,
             position: function.position,
         };
@@ -1097,7 +1132,7 @@ impl Validator {
         let signature = self.signature(name)?;
         let failure = signature.failure.ok_or_else(nothing_to_handle)?;
         Ok(FallibleSignature {
-            id: signature.id,
+            callee: signature.callee.clone(),
             parameters: parameters(signature, name, found)?,
             result: signature.result,
             failure,
@@ -1118,14 +1153,12 @@ impl Validator {
             return Err(self.undeclared_failure(enclosing, failure, position));
         };
         if declared != failure {
+            let (failure, declared) = self.labels(Type::Record(failure), Type::Record(declared));
             return Err(Diagnostic::syntax(
                 position,
                 format!(
-                    "'{}' fails with {}, but '{}' fails with {}; use a 'try' block to change the failure",
-                    function.text,
-                    self.record(failure).name.text,
-                    enclosing.name,
-                    self.record(declared).name.text
+                    "'{}' fails with {failure}, but '{}' fails with {declared}; use a 'try' block to change the failure",
+                    function.text, enclosing.name
                 ),
             ));
         }
@@ -1203,23 +1236,19 @@ impl Validator {
         let right = self.boxed_expression(right)?;
         let comparable = |kind: Type| matches!(kind, Type::Integer | Type::Text | Type::Boolean);
         if !comparable(left.kind) || !comparable(right.kind) {
+            let (left, right) = self.labels(left.kind, right.kind);
             return Err(Diagnostic::syntax(
                 position,
                 format!(
-                    "cannot compare {} with {}; 'is' compares integers, text, or Booleans",
-                    self.label(left.kind),
-                    self.label(right.kind)
+                    "cannot compare {left} with {right}; 'is' compares integers, text, or Booleans"
                 ),
             ));
         }
         if left.kind != right.kind {
+            let (left, right) = self.labels(left.kind, right.kind);
             return Err(Diagnostic::syntax(
                 position,
-                format!(
-                    "cannot compare {} with {}",
-                    self.label(left.kind),
-                    self.label(right.kind)
-                ),
+                format!("cannot compare {left} with {right}"),
             ));
         }
         Ok((
@@ -1589,7 +1618,7 @@ impl Validator {
         } = header;
         let signature = self.fallible_signature(&function, arguments.len(), position)?;
         let call = TypedCall {
-            function: signature.id,
+            function: signature.callee,
             arguments: self.call_arguments(arguments, signature.parameters)?,
             position: function.position,
         };
@@ -1620,7 +1649,7 @@ impl Validator {
         let id = self
             .functions
             .get(&function.name.text)
-            .map(|signature| signature.id)
+            .map(|signature| signature.callee.id)
             .expect("function signatures are collected before bodies are validated");
         let outer_scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
         self.enclosing = Some(Enclosing {
@@ -1699,8 +1728,33 @@ fn check_field_names(record: &Record) -> Result<(), Diagnostic> {
     }
 }
 
-fn check_declared_names(statements: &[Statement]) -> Result<(), Diagnostic> {
-    let mut names = HashSet::new();
+fn record_in(kind: Type) -> Option<RecordId> {
+    match kind {
+        Type::Record(id)
+        | Type::List(ItemType::Record(id))
+        | Type::Dictionary(_, ValueType::Record(id) | ValueType::List(ItemType::Record(id))) => {
+            Some(id)
+        }
+        Type::Text
+        | Type::Integer
+        | Type::Boolean
+        | Type::List(ItemType::Integer | ItemType::Text)
+        | Type::Dictionary(
+            _,
+            ValueType::Text
+            | ValueType::Integer
+            | ValueType::Boolean
+            | ValueType::List(ItemType::Integer | ItemType::Text),
+        ) => None,
+    }
+}
+
+fn check_declared_names(uses: &[Use], statements: &[Statement]) -> Result<(), Diagnostic> {
+    let mut names: HashSet<_> = uses
+        .iter()
+        .flat_map(|line| &line.names)
+        .map(|name| name.text.as_str())
+        .collect();
     for statement in statements {
         let name = match statement {
             Statement::Function(function) => &function.name,
@@ -1731,6 +1785,7 @@ fn check_declared_names(statements: &[Statement]) -> Result<(), Diagnostic> {
 fn collect_records(
     statements: Vec<Statement>,
     names: Vec<Name>,
+    first: usize,
 ) -> Result<(Vec<Record>, Vec<Statement>), Diagnostic> {
     let mut declarations: Vec<Option<Record>> = names.iter().map(|_| None).collect();
     let mut others = Vec::with_capacity(statements.len());
@@ -1738,7 +1793,7 @@ fn collect_records(
         if let Statement::Record(record) = statement {
             check_field_names(&record)?;
             let RecordId(id) = record.id;
-            declarations[id as usize] = Some(record);
+            declarations[id as usize - first] = Some(record);
         } else {
             others.push(statement);
         }
@@ -1756,12 +1811,103 @@ fn collect_records(
     Ok((records, others))
 }
 
-fn signatures(statements: &[Statement]) -> HashMap<String, Signature> {
-    let mut functions = HashMap::new();
-    for statement in statements {
-        if let Statement::Function(function) = statement {
-            let signature = Signature {
-                id: FunctionId(functions.len()),
+impl Validator {
+    fn new(file_names: Vec<Rc<str>>) -> Self {
+        Self {
+            declared: file_names.iter().map(|_| Declarations::default()).collect(),
+            file_names,
+            records: Vec::new(),
+            record_files: Vec::new(),
+            record_ids: HashMap::new(),
+            arguments: Vec::new(),
+            functions: HashMap::new(),
+            scopes: Vec::new(),
+            enclosing: None,
+            next_id: 0,
+            next_function: 0,
+        }
+    }
+
+    fn module(
+        &mut self,
+        module: Module,
+        functions: &mut Vec<ValidatedFunction>,
+    ) -> Result<Vec<ValidatedStatement>, Diagnostic> {
+        let Module {
+            file,
+            used,
+            program,
+        } = module;
+        self.scopes = vec![HashMap::new()];
+        self.record_ids.clear();
+        self.functions.clear();
+        for (line, used) in program.uses.iter().zip(used) {
+            self.list_names(line, used)?;
+        }
+        check_declared_names(&program.uses, &program.statements)?;
+        let (records, statements) = collect_records(
+            program.statements,
+            program.record_names,
+            program.first_record,
+        )?;
+        self.declare_records(file, records);
+        self.declare_functions(file, &statements);
+        let mut top_level = Vec::new();
+        for statement in statements {
+            match statement {
+                Statement::Function(function) => functions.push(self.function(function)?),
+                statement => top_level.push(self.statement(statement)?),
+            }
+        }
+        Ok(top_level)
+    }
+
+    fn list_names(&mut self, line: &Use, FileId(used): FileId) -> Result<(), Diagnostic> {
+        for name in &line.names {
+            let declared = &self.declared[used];
+            let record = declared.records.get(&name.text).copied();
+            let function = declared.functions.get(&name.text).cloned();
+            if record.is_none() && function.is_none() {
+                return Err(Diagnostic::syntax(
+                    name.position,
+                    format!(
+                        "'{}' has no record or function named '{}'",
+                        line.path.text, name.text
+                    ),
+                ));
+            }
+            self.require_available(name)?;
+            if let Some(record) = record {
+                self.record_ids.insert(name.text.clone(), record);
+            }
+            if let Some(function) = function {
+                self.functions.insert(name.text.clone(), function);
+            }
+        }
+        Ok(())
+    }
+
+    fn declare_records(&mut self, file: FileId, records: Vec<Record>) {
+        for record in records {
+            let name = &record.name.text;
+            self.record_ids.insert(name.clone(), record.id);
+            self.declared[file.0]
+                .records
+                .insert(name.clone(), record.id);
+            self.records.push(record);
+            self.record_files.push(file);
+        }
+    }
+
+    fn declare_functions(&mut self, FileId(file): FileId, statements: &[Statement]) {
+        for statement in statements {
+            let Statement::Function(function) = statement else {
+                continue;
+            };
+            let id = FunctionId(self.next_function);
+            self.next_function += 1;
+            let signature = |used_file| Signature {
+                callee: Callee { id, used_file },
                 parameters: function
                     .parameters
                     .iter()
@@ -1770,39 +1916,49 @@ fn signatures(statements: &[Statement]) -> HashMap<String, Signature> {
                 result: function.result,
                 failure: function.failure,
             };
-            functions.insert(function.name.text.clone(), signature);
+            let name = &function.name.text;
+            self.functions.insert(name.clone(), signature(None));
+            let from_other_files = signature(Some(Rc::clone(&self.file_names[file])));
+            self.declared[file]
+                .functions
+                .insert(name.clone(), from_other_files);
         }
     }
-    functions
 }
 
 pub(crate) fn validate(program: Program) -> Result<ValidatedProgram, Diagnostic> {
-    check_declared_names(&program.statements)?;
-    let (records, statements) = collect_records(program.statements, program.record_names)?;
-    let mut validator = Validator {
-        record_ids: records
-            .iter()
-            .map(|record| (record.name.text.clone(), record.id))
-            .collect(),
-        records,
-        arguments: Vec::new(),
-        functions: signatures(&statements),
-        scopes: vec![HashMap::new()],
-        enclosing: None,
-        next_id: 0,
+    if let Some(line) = program.uses.first() {
+        return Err(Diagnostic::missing_file(
+            line.path.position,
+            &line.path.text,
+        ));
+    }
+    let module = Module {
+        file: START_FILE,
+        used: Vec::new(),
+        program,
     };
+    validate_files(vec![module], vec![Rc::from("")]).map_err(|(_, diagnostic)| diagnostic)
+}
+
+pub(crate) fn validate_files(
+    modules: Vec<Module>,
+    file_names: Vec<Rc<str>>,
+) -> Result<ValidatedProgram, (FileId, Diagnostic)> {
+    let mut validator = Validator::new(file_names);
     let mut functions = Vec::new();
-    let mut top_level = Vec::new();
-    for statement in statements {
-        match statement {
-            Statement::Function(function) => functions.push(validator.function(function)?),
-            statement => top_level.push(validator.statement(statement)?),
-        }
+    let mut statements = Vec::new();
+    for module in modules {
+        let file = module.file;
+        let top_level = validator
+            .module(module, &mut functions)
+            .map_err(|diagnostic| (file, diagnostic))?;
+        statements.extend(top_level);
     }
     Ok(ValidatedProgram {
         records: validator.records,
         arguments: validator.arguments,
         functions,
-        statements: top_level,
+        statements,
     })
 }

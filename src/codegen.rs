@@ -4,7 +4,7 @@ use crate::Position;
 use crate::ast::{BinaryOperator, ItemType, ListEnd, Record, Type, Update};
 use crate::prelude;
 use crate::validate::{
-    Argument, BindingId, FailureExit, FieldId, FunctionId, TypedCall, TypedExpression,
+    Argument, BindingId, Callee, FailureExit, FieldId, FunctionId, TypedCall, TypedExpression,
     TypedHandler, TypedStage, TypedTry, ValidatedFunction, ValidatedProgram, ValidatedStatement,
     ValidatedTry, Value,
 };
@@ -21,6 +21,15 @@ struct _NgblError(String);
 
 fn _ngbl_error(line: usize, column: usize, message: impl Into<String>) -> _NgblError {
     _NgblError(format!("runtime error at {line}:{column}: {}", message.into()))
+}
+
+impl _NgblError {
+    fn in_file(self, file: &str) -> Self {
+        match self.0.strip_prefix("runtime error at ") {
+            Some(error) => Self(format!("runtime error in {file} at {error}")),
+            None => self,
+        }
+    }
 }
 
 fn _ngbl_checked(value: Option<i64>, line: usize, column: usize) -> Result<i64, _NgblError> {
@@ -361,7 +370,7 @@ fn expression(value: &TypedExpression) -> String {
         Value::Call {
             function,
             arguments,
-        } => call(*function, arguments, position),
+        } => call(function, arguments, position),
         Value::Binary {
             left,
             operator,
@@ -498,7 +507,7 @@ fn inversion(operand: &TypedExpression) -> String {
 
 #[inline(never)]
 fn call(
-    FunctionId(function): FunctionId,
+    function: &Callee,
     arguments: &[TypedExpression],
     Position { line, column }: Position,
 ) -> String {
@@ -511,11 +520,28 @@ fn call(
         });
     }
     values.push(format!("_ngbl_enter(_depth, {line}, {column})?"));
-    format!("_function_{function}({})?", values.join(", "))
+    let FunctionId(id) = function.id;
+    format!(
+        "_function_{id}({}){}?",
+        values.join(", "),
+        error_origin(function)
+    )
+}
+
+#[inline(never)]
+fn error_origin(function: &Callee) -> String {
+    match &function.used_file {
+        Some(file) => format!(".map_err(|_error| _error.in_file({}))", text_literal(file)),
+        None => String::new(),
+    }
 }
 
 fn attempted_call(attempted: &TypedCall) -> String {
-    call(attempted.function, &attempted.arguments, attempted.position)
+    call(
+        &attempted.function,
+        &attempted.arguments,
+        attempted.position,
+    )
 }
 
 #[inline(never)]

@@ -1,10 +1,10 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use crate::ast::{
     BinaryOperator, BindingKind, Branch, Expression, ExpressionKind, Fail, Field, FieldUpdate,
     ForEach, Function, Handler, Input, ItemType, KeyType, ListEnd, MAX_NESTING_DEPTH, Name,
     Parameter, Program, Read, Record, RecordId, Stage, Statement, Try, TryBlock, TryHeader, Type,
-    Update, ValueType,
+    Update, Use, ValueType,
 };
 use crate::lexer::{Symbol, Token, TokenKind};
 use crate::{Diagnostic, Position};
@@ -116,10 +116,13 @@ pub(crate) struct LayoutMark {
     pub role: LayoutRole,
 }
 
-struct Parser<'a> {
+pub(crate) struct Parser<'a> {
     tokens: VecDeque<Token>,
     last_position: Position,
     in_function: bool,
+    uses: Vec<Use>,
+    listed_records: HashMap<String, RecordId>,
+    first_record: usize,
     record_names: Vec<Name>,
     layout: Option<&'a mut Vec<LayoutMark>>,
 }
@@ -363,6 +366,9 @@ impl Parser<'_> {
     }
 
     fn record_id(&mut self, name: Name) -> RecordId {
+        if let Some(listed) = self.listed_records.get(&name.text) {
+            return *listed;
+        }
         let index = self
             .record_names
             .iter()
@@ -371,7 +377,10 @@ impl Parser<'_> {
                 self.record_names.push(name);
                 self.record_names.len() - 1
             });
-        RecordId(u32::try_from(index).expect("a source file names fewer than 2^32 records"))
+        RecordId(
+            u32::try_from(self.first_record + index)
+                .expect("a program names fewer than 2^32 records"),
+        )
     }
 
     fn close(&mut self, kind: BlockKind, opening: Position) -> Result<(), Diagnostic> {
@@ -2144,12 +2153,158 @@ impl Parser<'_> {
     }
 }
 
+impl<'a> Parser<'a> {
+    pub(crate) fn new(tokens: Vec<Token>, layout: Option<&'a mut Vec<LayoutMark>>) -> Self {
+        Self {
+            tokens: tokens.into(),
+            last_position: Position { line: 1, column: 1 },
+            in_function: false,
+            uses: Vec::new(),
+            listed_records: HashMap::new(),
+            first_record: 0,
+            record_names: Vec::new(),
+            layout,
+        }
+    }
+
+    pub(crate) fn uses(&self) -> &[Use] {
+        &self.uses
+    }
+
+    pub(crate) fn set_records(&mut self, listed: HashMap<String, RecordId>, first: usize) {
+        self.listed_records = listed;
+        self.first_record = first;
+    }
+
+    pub(crate) fn next_use(&mut self) -> Result<Option<Name>, Diagnostic> {
+        self.skip_newlines()?;
+        let style = match self.front_word() {
+            Some("use") => BlockStyle::Compact,
+            Some("Use") => BlockStyle::Sentence,
+            _ => return Ok(None),
+        };
+        self.take()?;
+        let names = self.used_names()?;
+        let path = self.used_path()?;
+        if style == BlockStyle::Sentence {
+            self.finish_sentence()?;
+        }
+        self.finish_line("expected a newline after the statement")?;
+        self.uses.push(Use {
+            names,
+            path: path.clone(),
+        });
+        Ok(Some(path))
+    }
+
+    fn used_names(&mut self) -> Result<Vec<Name>, Diagnostic> {
+        let mut names = Vec::new();
+        loop {
+            let names_missing = match self.front_word() {
+                Some("from") => !self.next_symbol(Symbol::Comma) && !self.next_word("from"),
+                Some(_) => false,
+                None => true,
+            };
+            if names_missing {
+                return Err(Diagnostic::syntax(
+                    self.position(),
+                    "expected the names to use before 'from'",
+                ));
+            }
+            names.push(self.name()?);
+            if !self.at_symbol(Symbol::Comma) {
+                self.require_word("from", "expected ',' or 'from' after a name to use")?;
+                return Ok(names);
+            }
+            self.take()?;
+        }
+    }
+
+    fn used_path(&mut self) -> Result<Name, Diagnostic> {
+        let Token { kind, position } = self.take()?;
+        let TokenKind::Text(text) = kind else {
+            return Err(Diagnostic::syntax(
+                position,
+                "expected a file name in quotes after 'from'",
+            ));
+        };
+        require_relative_path(&text).map_err(|message| Diagnostic::syntax(position, message))?;
+        Ok(Name { text, position })
+    }
+
+    pub(crate) fn program(mut self) -> Result<Program, Diagnostic> {
+        let mut statements = Vec::new();
+        while self.starts_statement()? {
+            statements.push(self.top_level_statement()?);
+        }
+        Ok(self.into_program(statements))
+    }
+
+    pub(crate) fn declarations(mut self) -> Result<Program, Diagnostic> {
+        let mut statements = Vec::new();
+        while self.starts_statement()? {
+            let position = self.position();
+            let statement = self.top_level_statement()?;
+            if !matches!(statement, Statement::Function(_) | Statement::Record(_)) {
+                return Err(Diagnostic::syntax(
+                    position,
+                    "a file that another file uses can only contain 'use', records, and functions",
+                ));
+            }
+            statements.push(statement);
+        }
+        Ok(self.into_program(statements))
+    }
+
+    fn starts_statement(&mut self) -> Result<bool, Diagnostic> {
+        self.skip_newlines()?;
+        Ok(!self.at_end())
+    }
+
+    fn top_level_statement(&mut self) -> Result<Statement, Diagnostic> {
+        let statement = self.statement(0)?;
+        self.finish_line("expected a newline after the statement")?;
+        Ok(statement)
+    }
+
+    fn into_program(self, statements: Vec<Statement>) -> Program {
+        Program {
+            uses: self.uses,
+            statements,
+            record_names: self.record_names,
+            first_record: self.first_record,
+        }
+    }
+}
+
+fn require_relative_path(path: &str) -> Result<(), &'static str> {
+    if path.contains(['\\', '\n', '\r', '\t']) {
+        return Err("separate folders with '/' in the path to a used file");
+    }
+    let names_drive =
+        |part: &str| matches!(part.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    if path.starts_with('/') || path.split('/').any(names_drive) {
+        return Err(
+            "write the path to a used file from this file's folder, not from the top of the disk",
+        );
+    }
+    let file = path.rsplit_once('/').map_or(path, |(_, file)| file);
+    if file.strip_suffix(".ngbl").is_none_or(str::is_empty) {
+        return Err("a used file must have the .ngbl extension");
+    }
+    Ok(())
+}
+
 #[inline(never)]
 fn unexpected_word(word: &str, position: Position) -> Diagnostic {
     match word {
         "end" | "End" => {
             Diagnostic::syntax(position, format!("unexpected '{word}'; no block is open"))
         }
+        "use" | "Use" => Diagnostic::syntax(
+            position,
+            "'use' lines must come before every other statement",
+        ),
         "else" => Diagnostic::syntax(
             position,
             "unexpected 'else'; it must follow an 'if' block that has no 'else' yet",
@@ -2381,23 +2536,7 @@ fn parse_tokens(
     tokens: Vec<Token>,
     layout: Option<&mut Vec<LayoutMark>>,
 ) -> Result<Program, Diagnostic> {
-    let mut parser = Parser {
-        tokens: tokens.into(),
-        last_position: Position { line: 1, column: 1 },
-        in_function: false,
-        record_names: Vec::new(),
-        layout,
-    };
-    let mut statements = Vec::new();
-    loop {
-        parser.skip_newlines()?;
-        if parser.at_end() {
-            return Ok(Program {
-                statements,
-                record_names: parser.record_names,
-            });
-        }
-        statements.push(parser.statement(0)?);
-        parser.finish_line("expected a newline after the statement")?;
-    }
+    let mut parser = Parser::new(tokens, layout);
+    while parser.next_use()?.is_some() {}
+    parser.program()
 }

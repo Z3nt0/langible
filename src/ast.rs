@@ -2,6 +2,11 @@ use crate::{Diagnostic, Position};
 
 pub(crate) const MAX_NESTING_DEPTH: usize = 128;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) struct FileId(pub usize);
+
+pub(crate) const START_FILE: FileId = FileId(0);
+
 #[derive(Clone, Copy)]
 pub(crate) enum BindingKind {
     Fixed,
@@ -103,6 +108,7 @@ impl Type {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Name {
     pub text: String,
     pub position: Position,
@@ -382,9 +388,22 @@ pub(crate) struct FieldUpdate {
     pub value: Expression,
 }
 
+pub(crate) struct Use {
+    pub names: Vec<Name>,
+    pub path: Name,
+}
+
 pub(crate) struct Program {
+    pub uses: Vec<Use>,
     pub statements: Vec<Statement>,
     pub record_names: Vec<Name>,
+    pub first_record: usize,
+}
+
+pub(crate) struct Module {
+    pub file: FileId,
+    pub used: Vec<FileId>,
+    pub program: Program,
 }
 
 pub(crate) struct Branch {

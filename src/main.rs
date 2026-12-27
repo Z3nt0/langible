@@ -8,11 +8,13 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::panic;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::thread;
 
 use langible::driver::{self, DriverError};
-use langible::{Diagnostic, FormatError, compile, format_source};
+use langible::{
+    CompiledProgram, Diagnostic, FileError, FormatError, SourceFiles, compile_files, format_source,
+};
 
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
 
@@ -179,18 +181,60 @@ fn read_source(path: &Path) -> Result<String, CliError> {
     })
 }
 
-fn read_program(path: &Path) -> Result<langible::CompiledProgram, CliError> {
-    compile(&read_source(path)?).map_err(|diagnostic| CliError::Source {
-        path: path.to_path_buf(),
-        diagnostic,
-    })
+struct DiskFiles<'a> {
+    start: &'a Path,
+}
+
+impl DiskFiles<'_> {
+    fn path(&self, file: Option<&str>) -> PathBuf {
+        let Some(file) = file else {
+            return self.start.to_path_buf();
+        };
+        self.start
+            .parent()
+            .unwrap_or(Path::new(""))
+            .join(file.replace('/', MAIN_SEPARATOR_STR))
+            .components()
+            .collect()
+    }
+
+    fn compile(&self, source: String) -> Result<CompiledProgram, FileError> {
+        let name = self.start.file_name().unwrap_or_default().to_string_lossy();
+        compile_files(&name, source, self)
+    }
+}
+
+impl SourceFiles for DiskFiles<'_> {
+    type Identity = PathBuf;
+
+    fn identify(&self, file: Option<&str>) -> io::Result<PathBuf> {
+        fs::canonicalize(self.path(file))
+    }
+
+    fn read(&self, file: &str) -> io::Result<String> {
+        fs::read_to_string(self.path(Some(file)))
+    }
+}
+
+fn read_program(path: &Path) -> Result<CompiledProgram, CliError> {
+    let files = DiskFiles { start: path };
+    files
+        .compile(read_source(path)?)
+        .map_err(|error| CliError::Source {
+            path: files.path(error.file()),
+            diagnostic: error.into_diagnostic(),
+        })
 }
 
 fn check_json(path: &Path) -> Result<i32, CliError> {
-    let source = read_source(path)?;
-    let (output, code) = match compile(&source) {
+    let files = DiskFiles { start: path };
+    let (output, code) = match files.compile(read_source(path)?) {
         Ok(_) => (json_diagnostics::SUCCESS.to_owned(), 0),
-        Err(diagnostic) => (json_diagnostics::render(path, &source, &diagnostic), 1),
+        Err(error) => {
+            let path = files.path(error.file());
+            let output = json_diagnostics::render(&path, error.source_text(), error.diagnostic());
+            (output, 1)
+        }
     };
     io::stdout()
         .lock()

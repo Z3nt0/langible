@@ -62,6 +62,10 @@ impl Diagnostic {
         }
     }
 
+    pub(crate) fn missing_file(position: Position, path: &str) -> Self {
+        Self::syntax(position, format!("cannot find file '{path}'"))
+    }
+
     pub fn position(&self) -> Position {
         match self {
             Self::Syntax { position, .. }
