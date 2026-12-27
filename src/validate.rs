@@ -10,7 +10,8 @@ use crate::ast::{
     Read, Record, RecordId, START_FILE, Stage, Statement, Try, TryBlock, TryHeader, Update, Use,
     ValueType,
 };
-use crate::{Diagnostic, Position, ownership};
+use crate::ownership::{self, Declared};
+use crate::{Diagnostic, Position};
 
 pub(crate) use crate::ast::Type;
 
@@ -2042,7 +2043,11 @@ pub(crate) fn validate_files(
             .module(module, &mut functions)
             .map_err(|diagnostic| (file, diagnostic))?;
         if cfg!(debug_assertions) {
-            ownership::check(&validator.names, &functions[checked..], &top_level);
+            let declared = Declared {
+                names: &validator.names,
+                records: &validator.records,
+            };
+            ownership::check(declared, &functions[checked..], &top_level);
         }
         statements.extend(top_level);
     }

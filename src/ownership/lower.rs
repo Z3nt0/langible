@@ -1,15 +1,16 @@
 use std::collections::HashMap;
 
-use super::ir::{Block, BlockId, Body, Local, LocalId, Operation, OperationKind, Terminator};
+use super::Declared;
+use super::ir::{Block, BlockId, Body, Local, LocalId, Operation, OperationKind, Role, Terminator};
 use crate::Position;
 use crate::ast::BinaryOperator;
 use crate::validate::{
-    BindingId, DeclaredName, FailureExit, TypedCall, TypedExpression, TypedHandler, TypedStage,
-    TypedTry, ValidatedBranch, ValidatedParameter, ValidatedStatement, ValidatedTry, Value,
+    BindingId, FailureExit, TypedCall, TypedExpression, TypedHandler, TypedStage, TypedTry,
+    ValidatedBranch, ValidatedParameter, ValidatedStatement, ValidatedTry, Value,
 };
 
 struct Lowering<'a> {
-    names: &'a [DeclaredName],
+    declared: Declared<'a>,
     body: Body,
     current: BlockId,
     locals: HashMap<BindingId, LocalId>,
@@ -91,9 +92,16 @@ impl Lowering<'_> {
 
     fn declare(&mut self, id: BindingId) {
         let local = LocalId(self.body.locals.len());
-        self.body.locals.push(Local { binding: id });
+        self.body.locals.push(Local {
+            binding: Some(id),
+            role: Role::Copied,
+            block: self.current,
+        });
         self.locals.insert(id, local);
-        self.push(OperationKind::Declare(local), self.names[id.0].position);
+        self.push(
+            OperationKind::Declare(local),
+            self.declared.names[id.0].position,
+        );
     }
 
     fn values(&mut self, values: &[TypedExpression]) {
@@ -143,7 +151,7 @@ impl Lowering<'_> {
             self.value(operand);
         }
         if can_stop(&expression.value) {
-            self.push(OperationKind::Check, expression.position);
+            self.push(OperationKind::Check(None), expression.position);
         }
     }
 
@@ -152,7 +160,7 @@ impl Lowering<'_> {
         for (key, value) in entries {
             self.value(key);
             self.value(value);
-            self.push(OperationKind::Check, key.position);
+            self.push(OperationKind::Check(None), key.position);
         }
     }
 
@@ -184,7 +192,7 @@ impl Lowering<'_> {
 
     fn call(&mut self, call: &TypedCall) {
         self.values(&call.arguments);
-        self.push(OperationKind::Check, call.position);
+        self.push(OperationKind::Check(None), call.position);
     }
 
     #[inline(never)]
@@ -219,7 +227,7 @@ impl Lowering<'_> {
                 }
                 TypedStage::Take { count, position } => {
                     self.value(count);
-                    self.push(OperationKind::Check, *position);
+                    self.push(OperationKind::Check(None), *position);
                 }
                 TypedStage::Sort => {}
             }
@@ -264,7 +272,10 @@ impl Lowering<'_> {
     fn statement(&mut self, statement: &ValidatedStatement) {
         match statement {
             ValidatedStatement::ReadArgument { id, .. } => {
-                self.push(OperationKind::Check, self.names[id.0].position);
+                self.push(
+                    OperationKind::Check(None),
+                    self.declared.names[id.0].position,
+                );
                 self.declare(*id);
             }
             ValidatedStatement::ReadFile { id, path, position } => {
@@ -293,7 +304,7 @@ impl Lowering<'_> {
             }
             ValidatedStatement::Show(value) => {
                 self.value(value);
-                self.push(OperationKind::Check, value.position);
+                self.push(OperationKind::Check(None), value.position);
             }
             ValidatedStatement::If {
                 branches,
@@ -322,7 +333,7 @@ impl Lowering<'_> {
     #[inline(never)]
     fn read_file(&mut self, id: BindingId, path: &TypedExpression, position: Position) {
         self.value(path);
-        self.push(OperationKind::Check, position);
+        self.push(OperationKind::Check(None), position);
         self.declare(id);
     }
 
@@ -359,7 +370,7 @@ impl Lowering<'_> {
     #[inline(never)]
     fn repeat_loop(&mut self, count: &TypedExpression, body: &[ValidatedStatement]) {
         self.value(count);
-        self.push(OperationKind::Check, count.position);
+        self.push(OperationKind::Check(None), count.position);
         let open = self.open_loop();
         self.statements(body);
         self.close_loop(open);
@@ -402,12 +413,12 @@ impl Lowering<'_> {
 }
 
 pub(super) fn lower(
-    names: &[DeclaredName],
+    declared: Declared<'_>,
     parameters: &[ValidatedParameter],
     statements: &[ValidatedStatement],
 ) -> Body {
     let mut lowering = Lowering {
-        names,
+        declared,
         body: Body::new(),
         current: BlockId(0),
         locals: HashMap::new(),
