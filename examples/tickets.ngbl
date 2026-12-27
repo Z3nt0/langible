@@ -1,0 +1,52 @@
+resource record Ticket
+    owner: Text
+    seat: Integer
+end record
+
+record SoldOut
+    limit: Integer
+end record
+
+function sell(change sold: List of Text, name: Text) returns Ticket or fails with SoldOut
+    if length of sold >= 3
+        fail with SoldOut(limit: 3)
+    end if
+    set sold to sold adding name
+    return Ticket(owner: name, seat: length of sold)
+end function
+
+function label(ticket: Ticket) returns Text
+    return owner of ticket
+end function
+
+function rename(change ticket: Ticket, name: Text) returns Text
+    let before = owner of ticket
+    set owner of ticket to name
+    return before
+end function
+
+function redeem(give ticket: Ticket) returns Integer
+    return seat of ticket
+end function
+
+var sold = empty List of Text
+for each name in ["Ana", "Ben", "Cai", "Dee"]
+    try sell(change sold, name) as ticket
+        let seen = look ticket
+        show label(seen)
+        show redeem(give ticket)
+    otherwise as problem
+        show problem
+    end try
+end for
+show sold
+
+var ticket = Ticket(owner: "Eve", seat: 7)
+show rename(change ticket, "Fay")
+show ticket
+
+let spare = give ticket
+set ticket to Ticket(owner: "Gus", seat: 8)
+show label(spare)
+release spare
+show redeem(give ticket)

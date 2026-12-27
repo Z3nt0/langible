@@ -1,5 +1,7 @@
 mod tooling;
 
+use std::fs;
+
 use langible::compile;
 use tooling::{Fixture, assert_output};
 
@@ -1350,5 +1352,31 @@ fn a_resource_crosses_files() {
         1,
         "",
         "tickets.ngbl:16:18: error: 'ticket' was given away at 15:28 and cannot be used again; use it before that line\n",
+    );
+}
+
+#[test]
+fn tickets_example_changes_gives_and_releases() {
+    let source = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/tickets.ngbl"
+    ))
+    .expect("read the tickets example");
+    run(
+        &source,
+        r#"Ana
+1
+Ben
+2
+Cai
+3
+SoldOut(limit: 3)
+["Ana", "Ben", "Cai"]
+Eve
+Ticket(owner: "Fay", seat: 7)
+Fay
+8
+"#,
+        "",
     );
 }
