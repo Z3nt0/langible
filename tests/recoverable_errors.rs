@@ -382,7 +382,7 @@ show try harmless() otherwise "failed"
     ] {
         checked_rejected(
             &format!("function f() returns Integer or fails with TooLow\n{body}\nend function"),
-            "10:10: error: function 'f' may finish without returning a value; every path must end with 'return'",
+            "10:10: error: function 'f' may finish without returning a value; every path must end with 'return' or 'fail with'",
         );
     }
 }

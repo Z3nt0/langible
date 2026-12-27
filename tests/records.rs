@@ -587,6 +587,26 @@ fn rejects_unknown_records() {
 }
 
 #[test]
+fn unknown_records_that_look_like_built_in_types_name_the_type() {
+    for (written, meant) in [
+        ("Int", "Integer"),
+        ("Number", "Integer"),
+        ("Num", "Integer"),
+        ("INTEGER", "Integer"),
+        ("String", "Text"),
+        ("Str", "Text"),
+        ("TEXT", "Text"),
+        ("Bool", "Boolean"),
+        ("BOOLEAN", "Boolean"),
+    ] {
+        rejected(
+            &format!("function f(n: {written}) returns Integer\nreturn 1\nend function"),
+            &format!("1:15: error: unknown record '{written}'; did you mean '{meant}'?"),
+        );
+    }
+}
+
+#[test]
 fn rejects_names_shared_with_a_record() {
     students_rejected(
         "let Student = 5",

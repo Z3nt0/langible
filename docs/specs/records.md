@@ -92,6 +92,11 @@ Show score of ana.
   reported at the binding, wherever the record is declared.
 - Record names are resolved before statements are checked, so an unknown record
   is reported first, at the first place the program mentions it.
+- When an unknown record name is `Int`, `Number`, `Num`, `String`, `Str`, or
+  `Bool`, or differs from `Integer`, `Text`, or `Boolean` only in letter case, the
+  message adds the built-in type it most likely means, for example
+  `unknown record 'Int'; did you mean 'Integer'?`. Other names keep the plain
+  message.
 - Field names belong to their record. A field can share its name with a binding,
   a parameter, or a field of another record.
 
@@ -348,6 +353,9 @@ Each of these is a complete program:
 | `if true` / `record Student` / `name: Text` / `end record` / `end if` | `2:1: error: records can only be declared at top level` |
 | `record Student` / `name: Text` / `end function` | `3:1: error: this 'end function' closes a 'record' opened at 1:1` |
 | `function f(s: Student) returns Integer` / `return 1` / `end function` | `1:15: error: unknown record 'Student'` |
+| `function f(n: Int) returns Integer` / `return n` / `end function` | `1:15: error: unknown record 'Int'; did you mean 'Integer'?` |
+| `function f(s: String) returns Integer` / `return 1` / `end function` | `1:15: error: unknown record 'String'; did you mean 'Text'?` |
+| `function f(b: BOOLEAN) returns Integer` / `return 1` / `end function` | `1:15: error: unknown record 'BOOLEAN'; did you mean 'Boolean'?` |
 
 ## Migration
 

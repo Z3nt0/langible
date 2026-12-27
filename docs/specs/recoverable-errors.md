@@ -102,6 +102,9 @@ End.
 - `fail with expression` evaluates a value of the declared record type, then leaves
   the function at once, including from inside loops and nested blocks.
 - `fail` ends a path as `return` does, so a function can finish with either one.
+  When a function that declares a failure may finish without either, the message
+  names both: `every path must end with 'return' or 'fail with'`. Functions
+  without `or fails with` keep the message that names only `return`.
 - A function can declare a failure it never raises.
 
 ### Calling
@@ -394,6 +397,7 @@ These programs also run as described:
 | `function f() returns Integer or fails with Text` / `return 1` / `end function` | `10:44: error: expected a record name after 'fails with'` |
 | `function f() returns Integer or TooLow` / `return 1` / `end function` | `10:33: error: expected 'fails with' and a record name after 'or'` |
 | `fail TooLow(score: 1)` | `10:6: error: expected 'with' and a record after 'fail'` |
+| `function f() returns Integer or fails with TooLow` / `while true` / `fail with TooLow(score: 1)` / `end while` / `end function` | `10:10: error: function 'f' may finish without returning a value; every path must end with 'return' or 'fail with'` |
 | `try 5 as value` | `10:5: error: expected a function call after 'try'` |
 | `show try TooLow(score: 1) otherwise 0` | `10:10: error: expected a function call after 'try'` |
 | `try checked(5) as value` / `otherwise 0` / `end try` | `11:11: error: expected 'as' and a name, or a newline, after 'otherwise'` |
