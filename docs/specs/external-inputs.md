@@ -166,8 +166,11 @@ the program.
 | Repeated name | `line 4 of 'scores.txt' repeats "Ana" from line 1` |
 
 When several arguments are missing, the message names the lowest-numbered one that
-the program reads. Quoted values use the display rules for text in lists, after
-surrounding spaces and tabs are removed.
+the program reads. If more than one statement reads that position, the message
+names the first in source order. Each statement converts its own input when it runs.
+Quoted values use the display rules for text in lists, after surrounding spaces
+and tabs are removed. To keep diagnostics on one line, display carriage returns
+and line feeds in file paths as `\r` and `\n`. Open the original path unchanged.
 
 Too many arguments are not the fault of any source line, so that message has no
 position: `runtime error: this program needs 2 arguments, but was given 3`. Counts
@@ -451,8 +454,9 @@ This contract does not choose the syntax for either.
 - **Boundaries:** The frontend library still has no process or filesystem
   dependency. Only the generated program opens input files. It runs with the
   permissions of the person who starts it, and there is no sandbox.
-- **Performance:** No claim is made for large files. Dictionary key searches are
-  linear today, so checking for repeated names slows down as a roster grows.
+- **Performance:** No claim is made for large files. The ordered dictionary's
+  index can find repeated names. Keep their original file line numbers separately
+  because blank lines count toward file positions.
 
 The [compiler architecture](../architecture/compiler.md),
 [commands](../development/commands.md), and
