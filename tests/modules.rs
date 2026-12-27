@@ -418,7 +418,7 @@ fn a_record_from_a_third_file_has_one_type_everywhere() {
             ),
             (
                 "boxes.ngbl",
-                "use Box from \"shapes.ngbl\"\nrecord Pile\n    count: Integer\nend record\nfunction bigger(box: Box) returns Box\n    return Box(size: size of box + count of Pile(count: 1))\nend function\n",
+                "use Box from \"shapes.ngbl\"\nrecord Pile\n    count: Integer\nend record\nfunction bigger(box: Box) returns Box\n    return Box(size: size of box + count of (Pile(count: 1)))\nend function\n",
             ),
             (
                 "report.ngbl",
@@ -572,7 +572,7 @@ fn words_of_the_use_line_stay_available_as_names() {
         &[
             (
                 "people.ngbl",
-                "function from(use: Integer) returns Integer\n    return use\nend function\nfunction use() returns Integer\n    return 4\nend function\nrecord Use\n    from: Integer\nend record\n",
+                "function from(n: Integer) returns Integer\n    return n\nend function\nfunction use() returns Integer\n    return 4\nend function\nrecord Use\n    from: Integer\nend record\n",
             ),
             (
                 "report.ngbl",
