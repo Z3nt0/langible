@@ -17,7 +17,8 @@ checked 64-bit arithmetic, integer comparisons, and eager integer-list pipelines
 The approved [readability revisions](specs/readability-revisions.md) replace
 integer `/` and `%` with `quotient` and `remainder` and require explicit Boolean
 grouping. The [dictionary contract](specs/dictionaries.md) adds ordered key-value pairs,
-explicit updates, and lookups with a required fallback.
+explicit updates, and lookups with a required fallback. The
+[record contract](specs/records.md) adds declared types with named fields.
 Rust-comparable runtime performance is a target. The
 [performance baseline](development/performance.md) meets it for arithmetic but not
 for function calls, list pipelines, or dictionaries.
@@ -56,5 +57,5 @@ network integrations. Rust and the platform linker are build-time requirements.
   installs from source with Cargo. The source is licensed under MIT.
 
 The compiler can check, build, and run `.ngbl` programs using text, integers,
-Booleans, integer and text lists, and dictionaries. The broader language specification remains
-incomplete.
+Booleans, integer and text lists, dictionaries, and named records. The broader
+language specification remains incomplete.

@@ -39,8 +39,10 @@ examples. Open items are candidates to consider as the language develops.
 - [x] Compare integers, text, and Booleans with `is` and `is not`, and run a
   block a counted number of times with `repeat N times`, under the
   [plain wording contract](../specs/plain-wording.md).
-- [ ] Define additional collection types and named records as programs need
-  richer data.
+- [x] Group named values in records, read and change their fields, and hold
+  records in lists and dictionaries, under the [record contract](../specs/records.md).
+  See the [student roster example](../../examples/student-roster.ngbl).
+- [ ] Define additional collection types as programs need richer data.
 - [ ] Define modules and imports for sharing code across source files.
 
 ## Complete programs and tooling

@@ -1,0 +1,38 @@
+record Student
+    name: Text
+    score: Integer
+    absences: List of Text
+end record
+
+function best_student(students: List of Student) returns Student
+    var best = first item in students
+    for each student in students
+        if score of student > score of best
+            set best to student
+        end if
+    end for
+    return best
+end function
+
+function with_bonus(student: Student, bonus: Integer) returns Student
+    var updated = student
+    set score of updated to score of student + bonus
+    return updated
+end function
+
+let ana = Student(name: "Ana", score: 91, absences: empty List of Text)
+let ben = Student(name: "Ben", score: 78, absences: ["Monday", "Friday"])
+var cai = Student(name: "Cai", score: 85, absences: ["Monday"])
+set absences of cai to absences of cai adding "Tuesday"
+
+let students = [ana, ben, cai]
+for each student in students
+    if length of absences of student > 0
+        show name of student
+        show absences of student
+    end if
+end for
+
+show name of (best_student(students))
+show with_bonus(ben, 5)
+show ben

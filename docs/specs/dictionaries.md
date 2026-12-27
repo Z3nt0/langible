@@ -36,7 +36,8 @@ Dictionary of Text to Integer
 `Dictionary of K to V` names a dictionary whose keys have type `K` and whose values
 have type `V`. In this slice, `K` is `Text` or `Integer`, and `V` is `Integer`,
 `Text`, `Boolean`, or `List of Integer`. The [text lists contract](text-lists.md)
-adds `List of Text` as a value type. Nested dictionaries, dictionary keys, and
+adds `List of Text` as a value type, and the [record contract](records.md) adds
+records and lists of records. Nested dictionaries, dictionary keys, and
 Boolean or list keys are out of scope. The name "record" is not used because it
 conventionally means a fixed set of named fields.
 

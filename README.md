@@ -99,6 +99,21 @@ show lookup "Cai" in scores otherwise 0
 
 This prints `85`. If the name is missing, the lookup returns `0`.
 
+[Records](docs/specs/records.md) group values that belong together.
+
+```text
+record Student
+    name: Text
+    score: Integer
+end record
+
+var ana = Student(name: "Ana", score: 91)
+set score of ana to 95
+show ana
+```
+
+This prints `Student(name: "Ana", score: 95)`.
+
 ## Status
 
 The compiler supports text, checked signed 64-bit integers, arithmetic and integer
@@ -108,7 +123,8 @@ Eager integer lists support `keep where`, `transform each`, `take`, and
 preserved unless a stage explicitly removes occurrences. A list can
 [add an item](docs/specs/list-updates.md) at the end and read or remove its
 first or last item. Lists can also [hold text](docs/specs/text-lists.md), such as
-place names in a graph.
+place names in a graph. [Named records](docs/specs/records.md) hold fields of
+different types, and lists and dictionaries can hold records.
 
 `true`/`false` with short-circuit `and`, `or`, and `not`; equality written as
 [`is` and `is not`](docs/specs/plain-wording.md) for integers, text, and Booleans;
@@ -134,6 +150,7 @@ cargo run --locked --offline -- run examples/collections.ngbl
 cargo run --locked --offline -- run examples/sentence-pipeline.ngbl
 cargo run --locked --offline -- run examples/functions.ngbl
 cargo run --locked --offline -- run examples/dictionaries.ngbl
+cargo run --locked --offline -- run examples/student-roster.ngbl
 ```
 
 The [example](examples/hello.ngbl) updates a text binding and prints:
@@ -166,6 +183,7 @@ a temporary directory.
 - [First compiler contract](docs/specs/first-compiler.md)
 - [Numbers and collections contract](docs/specs/numbers-and-collections.md)
 - [Dictionary contract](docs/specs/dictionaries.md)
+- [Record contract](docs/specs/records.md)
 - [Compiler architecture](docs/architecture/compiler.md)
 - [Developer preview](docs/development/developer-preview.md)
 - [Local setup](docs/development/setup.md)

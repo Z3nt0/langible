@@ -20,7 +20,9 @@ resource lifetime, and the cost of operations.
   reads, and [adding and removing items](specs/list-updates.md) at either end.
   [Lists of text](specs/text-lists.md) support the same operations except
   pipelines. Ordered dictionaries support updates, membership, lookup with a fallback,
-  and iteration. The [scores example](../examples/collections.ngbl) prints
+  and iteration. [Named records](specs/records.md) group values of different types,
+  and lists and dictionaries can hold them, as in the
+  [student roster example](../examples/student-roster.ngbl). The [scores example](../examples/collections.ngbl) prints
   `[96, 89]` as its first result. Runnable examples cover
   [linear search](../examples/linear-search.ngbl),
   [frequency counting](../examples/frequency-counting.ngbl),
@@ -62,8 +64,9 @@ listing it as supported.
 
 ## 4. Model larger programs and typed errors
 
-Draft modules and imports, named records, variants, and explicit recoverable
-errors. Add generic types and functions when a concrete reuse case calls for
+[Named records](specs/records.md) are implemented. Settle the drafts for
+[modules](specs/modules.md) and [recoverable errors](specs/recoverable-errors.md),
+and draft variants. Add generic types and functions when a concrete reuse case calls for
 them. Extend the grammar and semantic specification with each accepted slice.
 Exercise a multi-file program that uses a shared type, handles an error, and
 produces a source diagnostic for an invalid import or type mismatch.

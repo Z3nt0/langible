@@ -35,7 +35,7 @@ The frontend library has no process or filesystem dependency. The driver consume
 only validated generated source. `check` uses the frontend without invoking a
 backend. No source program is executed during `check` or `build`.
 
-Validated expressions carry text, integer, Boolean, integer-list, or dictionary types. Generated
+Validated expressions carry text, integer, Boolean, list, dictionary, or record types. Generated
 scalars use immutable Rust string literals, `i64`, or `bool`. Integer lists use
 `Vec<i64>`. Referenced lists are copied when an owned value is needed. Display,
 length, and indexed reads borrow existing lists. A [list position](../specs/list-access.md)
@@ -55,24 +55,37 @@ value and evaluates its fallback only on a miss. The validator checks
 duplicate literal keys. Generated code checks computed collisions and invalid
 updates at the source position, with escaped text keys in errors.
 
-Lists and dictionaries are values in the source language. Generated code skips a
+A [record](../specs/records.md) lowers to a Rust structure named from its
+identifier, with one numbered field per declared field. Source names appear only
+in the text that displays the record. The parser assigns the identifier when it
+first reads a record name, which keeps types copyable, and the validator rejects
+an identifier that has no declaration. The validator writes type labels, because
+a record's label comes from the declaration table. It also decides whether
+`length of` reads a list length or a field.
+
+Lists, dictionaries, and records are values in the source language. Generated code skips a
 copy only where a program cannot observe the difference:
 
-- Function parameters borrow the caller's list or dictionary. Parameters cannot be
+- Function parameters borrow the caller's list, dictionary, or record. Parameters cannot be
   updated, so the caller's value cannot change during the call.
 - `set d to d adding ...`, `changing`, or `removing` changes the stored dictionary
   directly. The key and value are evaluated first because both can read the old
   dictionary. An update from another binding, or a chain of updates, copies once.
   [List updates](../specs/list-updates.md) work the same way: `set queue to queue
   adding ...` evaluates the value, then pushes it onto the stored list, and
-  `removing first item` or `removing last item` removes in place.
+  `removing first item` or `removing last item` removes in place. A list field
+  follows the same rule in `set marks of ana to marks of ana adding ...`.
+- Reading a field of a named record copies only that field. Display, length, and
+  item reads borrow a list field.
 - `for each` borrows a named source unless the loop body, including nested blocks,
-  updates that binding. In that case the loop keeps its own snapshot.
-- Returning a local list or dictionary moves it out of the function. Returning a
+  updates that binding or one of its fields. In that case the loop keeps its own
+  snapshot. A loop over a list field always copies the list.
+- Returning a local list, dictionary, or record moves it out of the function. Returning a
   parameter copies it.
 
 Other uses that need an owned value, such as `let copy = scores` or the source of a
-pipeline, still copy.
+pipeline, still copy. Reading a record from a list copies the whole record, even
+when only one of its fields is used.
 
 Arithmetic lowers to checked integer methods, with explicit zero checks for division
 and remainder. Failure helpers return source-positioned errors through generated
@@ -80,7 +93,7 @@ code rather than panicking. List display uses explicit separators, not Rust
 debug formatting. A [text list](../specs/text-lists.md) is a
 `Vec<&'static str>`, because text values are static string slices, and the list
 helpers are generic over the item type. Text items display with quotes and
-escapes, as in dictionaries. These decisions implement the
+escapes, as in dictionaries and records. These decisions implement the
 [numeric/list contract](../specs/numbers-and-collections.md).
 
 Each query source is evaluated once. Filtering and transformation each reserve

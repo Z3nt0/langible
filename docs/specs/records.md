@@ -1,7 +1,8 @@
 # Named records
 
-Status: approved language contract, 2026-12-27. The creator approved the
-recommended option of each decision, D1 to D9. Nothing here is implemented yet.
+Status: implemented language contract, 2026-12-27. The creator approved the
+recommended option of each decision, D1 to D9, before implementation.
+`tests/records.rs` encodes the acceptance cases below.
 
 This contract extends the [functions and control-flow contract](functions-and-control-flow.md),
 the [dictionary contract](dictionaries.md), and the [text lists contract](text-lists.md).
@@ -350,8 +351,8 @@ Each of these is a complete program:
 
 ## Migration
 
-No existing program changes meaning, because each new form is a syntax error
-today. The error for an unsupported list item type gains the record option:
+No existing program changes meaning, because each new form was a syntax error
+before this contract. The error for an unsupported list item type gains the record option:
 `expected 'Integer' or 'Text', or a record name, after 'List of'; other list item types are not supported`.
 The assertion in `tests/functions_control_flow.rs` on its opening words still
 holds. The error for a line that starts with no known statement lists `record`
@@ -359,13 +360,14 @@ with the other statements.
 
 ## Implementation notes
 
-- **Syntax tree.** `Type`, `ItemType`, and `ValueType` are small copyable enums.
-  A record type can stay copyable as an identifier into a table of declarations.
-  The parser knows only the written name, so the checker resolves names to
-  identifiers.
-- **Diagnostics.** Type labels and the `TypeMismatch` fields are static strings
-  today. Record names make them owned text, or need the declaration table when a
-  message is written. This changes a public type of the library.
+- **Syntax tree.** `Type`, `ItemType`, and `ValueType` stay small copyable enums.
+  The parser gives each distinct record name an identifier at its first mention,
+  and a record type holds that identifier. The checker then requires a
+  declaration for every identifier.
+- **Diagnostics.** The checker writes type labels, because a record's label needs
+  the declaration table. The `expected` and `found` fields of `TypeMismatch`
+  are owned text instead of static strings, and `UnknownRecord` is a new
+  variant. Both change a public type of the library.
 - **Parser.** Adds the declaration block, labelled construction, the field read
   after a name, and `set field of name to`. Existing contextual forms are tried
   first, so their meaning is kept.
@@ -375,8 +377,8 @@ with the other statements.
   come from identifiers, not source text. The copy-avoidance rules in the
   [compiler architecture](../architecture/compiler.md#boundaries) extend to
   records: parameters borrow, and returning a local moves it. The analysis that
-  decides whether a loop needs a snapshot must count a field update as an update
-  to its binding. List read helpers currently need copyable items and must accept
+  decides whether a loop needs a snapshot counts a field update as an update to
+  its binding. List read helpers clone the item they return, so that they accept
   records.
 - **Stack frames.** The parser's `primary` and `atom`, and the checker's and
   generator's `expression`, run once per nesting level and must not grow. Put

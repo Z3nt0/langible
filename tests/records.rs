@@ -695,3 +695,24 @@ fn bounds_record_nesting_without_exhausting_the_stack() {
     assert!(compile(&deepest).is_ok());
     run(&deepest, "1\n", "");
 }
+
+#[test]
+fn student_roster_example_reads_changes_and_returns_records() {
+    let source = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/student-roster.ngbl"
+    ))
+    .expect("read the student-roster example");
+    run(
+        &source,
+        r#"Ben
+["Monday", "Friday"]
+Cai
+["Monday", "Tuesday"]
+Ana
+Student(name: "Ben", score: 83, absences: ["Monday", "Friday"])
+Student(name: "Ben", score: 78, absences: ["Monday", "Friday"])
+"#,
+        "",
+    );
+}

@@ -22,7 +22,7 @@ baseline and remaining proposals.
 - The reserved names are `let`, `var`, `set`, `to`, `show`, `end`, `true`,
   `false`, `not`, `and`, `or`, `quotient`, and `remainder`. Other words are
   contextual. For example, `is`, `repeat`, `times`, `from`, `take`, `lookup`,
-  `first`, `item`, `List`, and `empty` are available as names. The parser
+  `first`, `item`, `record`, `of`, `List`, and `empty` are available as names. The parser
   recognizes their special meanings in the corresponding forms.
 - A text literal is double-quoted Unicode text. Escape a quote with `\"`, a
   backslash with `\\`, LF with `\n`, CR with `\r`, and a tab with `\t`. Raw
@@ -48,16 +48,19 @@ baseline and remaining proposals.
 | `Boolean` | `true` and `false` |
 | `List of Integer`, `List of Text` | Ordered sequences of one element type |
 | `Dictionary of K to V` | Ordered entries with one key type `K` and one value type `V` |
+| A record name, such as `Student` | [Records](#records) made from that declaration |
+| `List of Student` | Ordered sequences of one record type |
 
-Dictionary keys are `Text` or `Integer`. Dictionary values can have any scalar
-or list type in the table. Nested dictionaries, nested lists, Boolean lists,
+Dictionary keys are `Text` or `Integer`. Dictionary values can have any scalar,
+list, or record type in the table. Nested dictionaries, nested lists, Boolean lists,
 and null values are unsupported. There are no implicit conversions or truthy
 values. Function parameters and results require explicit types. Bindings infer
 their types from their initializers.
 
 [Functions and control flow](../specs/functions-and-control-flow.md#type-spelling-and-annotations),
-[dictionaries](../specs/dictionaries.md#type-spelling), and
-[text lists](../specs/text-lists.md#rules).
+[dictionaries](../specs/dictionaries.md#type-spelling),
+[text lists](../specs/text-lists.md#rules), and
+[records](../specs/records.md#values-and-types).
 
 ## Bindings and `set`
 
@@ -66,18 +69,19 @@ their types from their initializers.
 | `let name = expression` | `Let name be expression.` | Declare a fixed binding |
 | `var name = expression` | `Let name start at expression.` | Declare a changeable binding |
 | `set name to expression` | `Set name to expression.` | Replace the value of an existing changeable binding |
+| `set field of name to expression` | `Set field of name to expression.` | Replace one field of a record in an existing changeable binding |
 
 An initializer is evaluated before its binding is available. `set` evaluates the
 new value using the current bindings and must preserve the target's type. A bare
 assignment such as `name = expression` is a check error.
 
 A name can be declared once per scope and cannot shadow a visible binding or
-any function name. Function bodies, loop bodies, and individual branches have
+any function or record name. Function bodies, loop bodies, and individual branches have
 lexical scopes. Sibling blocks can reuse a name. Local bindings are recreated
 each time a loop body runs and go out of scope when the body ends. Parameters
 and loop names are fixed. A block can update an enclosing `var` it can see.
 
-Lists and dictionaries have value semantics. Binding a collection, passing it
+Lists, dictionaries, and records have value semantics. Binding one, passing it
 to a function, or returning it preserves the value at that point. Updating one
 binding does not change a separate binding initialized from that value.
 
@@ -91,7 +95,7 @@ associate left to right. The levels below run from strongest to weakest.
 
 | Level | Forms |
 | --- | --- |
-| Primary | Literals, names, calls, parenthesized expressions, list reads, dictionary lookup, pipelines |
+| Primary | Literals, names, calls, parenthesized expressions, list reads, field reads, records, dictionary lookup, pipelines |
 | Unary arithmetic | `-` |
 | Multiplication | `*` |
 | Addition and subtraction | `+`, `-` |
@@ -145,7 +149,7 @@ undergo name and type checking. [Boolean grouping](../specs/readability-revision
 
 Each block header is followed by a newline. Compact blocks close with bare
 `end` or their matching label, such as `end if`, `end while`, `end repeat`,
-`end for`, `end function`, `end from`, or `end dictionary`. Sentence blocks
+`end for`, `end function`, `end from`, `end dictionary`, or `end record`. Sentence blocks
 close with `End.`. Each closing closes the innermost block and follows its
 opener's style. `else if` is on one line and shares a closing with the opening
 `if`. An `if` on the line after `else` opens a separate nested block. Blocks
@@ -215,7 +219,8 @@ Use a bracketed, comma-separated list of expressions to create a list. Items
 are evaluated in order. A nonempty list takes its element type from its first
 item. Every item must have that same type. Multiline lists and trailing commas
 are allowed. `[]` and `empty List of Integer` create empty integer lists.
-Use `empty List of Text` to create an empty text list.
+Use `empty List of Text` to create an empty text list, and
+`empty List of Student` for a list of `Student` records.
 
 | Form | Meaning |
 | --- | --- |
@@ -225,7 +230,8 @@ Use `empty List of Text` to create an empty text list.
 | `list adding value` | Return a list with a matching-type item appended |
 | `list removing first item`, `list removing last item` | Return a list without the named end item |
 
-The read forms take a list name, list literal, or parenthesized list expression.
+The read forms take a list name, list literal, parenthesized list expression, or
+a [record field](#records) that holds a list, as in `length of marks of ana`.
 Parenthesize a function call used as the list operand. Indexed reads evaluate
 the index once, then the list once. An index outside `1` through the list's
 length is a runtime error. A first or last read or removal on an empty list
@@ -289,6 +295,84 @@ for each stop, neighbors in routes
     show neighbors
 end for
 show lookup 3 in labels otherwise "unknown"
+```
+
+## Records
+
+A record groups named values. Declare it at top level with `record Name`, one
+`field: Type` per line, and `end record` or `end`. The sentence header is
+`Record Name:`, closed by `End.`. Field lines have no period in either form.
+The declaration can come after code that uses the record.
+
+A record name starts with a capital letter. It cannot be a built-in type name or
+match another record, a function, or a binding. A record has at least one field,
+and its field names are distinct. A field can share its name with a binding or
+with a field of another record. A field holds an `Integer`, `Text`, `Boolean`,
+`List of Integer`, or `List of Text`.
+
+| Form | Meaning |
+| --- | --- |
+| `Name(field: value, field: value)` | Make a record |
+| `field of record` | Read a field |
+| `set field of name to value` | Change a field of a record held in a changeable binding |
+
+Making a record gives every field exactly one labelled value. Fields can be
+written in any order, and values evaluate in the order written. Line breaks are
+allowed after `(`, after each comma, and before `)`.
+
+After `of`, write a record name, a list read such as `first item in students`, or
+a parenthesized expression. Parenthesize a call or a dictionary lookup. A field
+read groups like `length of`, so `score of ana + 5` adds five to the score. When
+its operand is a record, `length of` reads a field named `length`.
+
+A field update evaluates the new value with the current values, then replaces
+the field. The value must have the field's type. Only a field of a named binding
+can be changed. To change a record in a list or dictionary, copy it into a `var`
+first. Parameters and loop names stay fixed.
+
+Two records have the same type only when they come from the same declaration.
+`is` and `is not` do not compare records, and pipelines do not take lists of
+records. A record cannot hold another record. [Record contract](../specs/records.md).
+
+```ngbl
+record Student
+    name: Text
+    score: Integer
+end record
+
+function raised(student: Student, amount: Integer) returns Student
+    var copy = student
+    set score of copy to score of student + amount
+    return copy
+end function
+
+let ana = Student(name: "Ana", score: 91)
+let students = [ana, Student(score: 72, name: "Ben")]
+show raised(ana, 4)
+show score of ana
+for each student in students
+    show name of student
+end for
+show score of last item in students
+let roster = dictionary "Ana" to ana end
+show name of (lookup "Zed" in roster otherwise ana)
+```
+
+```text
+Student(name: "Ana", score: 95)
+91
+Ana
+Ben
+72
+Ana
+```
+
+```ngbl fails
+record Student
+    name: Text
+    score: Integer
+end record
+show Student(name: "Ana")
 ```
 
 ## Pipelines
@@ -359,12 +443,14 @@ control-flow blocks. Each display uses the following format.
 | Boolean | `true` or `false` |
 | List | Brackets with comma-space separators, or `[]` when empty |
 | Dictionary | Braces with comma-space separators and `key to value` entries in insertion order, or `{}` when empty |
+| Record | The form that makes it, such as `Student(name: "Ana", score: 91)`, with fields in declaration order |
 
-Text items in lists and text fields in dictionaries use double quotes and
-the five literal escapes. Dictionary values that are lists use the list format.
+Text inside a list, dictionary, or record uses double quotes and the five literal
+escapes. Lists and records inside another value keep their own format.
 [Output syntax](../specs/language-syntax.md#selected-output),
-[dictionary display](../specs/dictionaries.md#order-iteration-and-display), and
-[text-list display](../specs/text-lists.md#d4-display).
+[dictionary display](../specs/dictionaries.md#order-iteration-and-display),
+[text-list display](../specs/text-lists.md#d4-display), and
+[record display](../specs/records.md#d9-display).
 
 ```ngbl
 show "Hello, 世界!"

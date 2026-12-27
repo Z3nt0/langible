@@ -85,6 +85,16 @@ form, `return`, and mislabelled endings. All 15 tests first failed because
 Existing tests changed their `==` and `!=` to the new spelling first, as the
 contract's migration describes.
 
+`tests/records.rs` covers the [record contract](../specs/records.md): both
+declaration forms, labelled construction, field reads and updates, display,
+snapshots, list fields, lists and dictionaries of records, function boundaries,
+evaluation order, names such as `record` and `of`, exact diagnostics, and nesting
+limits. It also runs the [student roster](../../examples/student-roster.ngbl)
+example. Its first 26 tests failed before implementation. Most stopped at the
+first `record` line, and the others at a record name used as a type or at the old
+`List of` and unknown-statement messages. The test for the example was added with
+the example, after the feature.
+
 `tests/traversal.rs` runs the [breadth-first](../../examples/breadth-first-search.ngbl),
 [depth-first](../../examples/depth-first-search.ngbl), and
 [tree](../../examples/tree-traversal.ngbl) examples. It covers cycles, repeated

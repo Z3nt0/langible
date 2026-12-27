@@ -46,6 +46,7 @@ benchmark with `cargo bench --no-run --locked` but does not run measurements.
 | `cargo run --locked --offline -- run examples/named-routes.ngbl` | Find the fewest steps between named places, using a queue of text |
 | `cargo run --locked --offline -- run examples/depth-first-search.ngbl` | Number places in depth-first visit order, using a stack |
 | `cargo run --locked --offline -- run examples/tree-traversal.ngbl` | Total folder sizes and count folder levels with recursion |
+| `cargo run --locked --offline -- run examples/student-roster.ngbl` | Read, change, and return named records held in a list |
 | `cargo run --locked --offline -- run examples/score-report.ngbl` | List the students who meet an editable score cutoff and count them |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
 | `cargo build --locked --offline --release` | Build an optimized Langible compiler |
