@@ -52,14 +52,15 @@ each stage costs more.
 
 ## Where the time goes
 
-These costs remain. Each was tested on the first baseline by editing the generated
-Rust to remove it and timing it again. Those were one-off experiments and are not
+Each cost was tested on the first baseline by editing the generated Rust to
+remove it and timing it again. Those were one-off experiments and are not
 part of the benchmark. Their times come from a separate session, so compare them
 only with each other.
 
-- **Counting scans the dictionary for each key.** With the copies removed, it took
-  411 ms, and most of that is the scan. The Rust version uses a hash map and took
-  36 ms.
+- **Counting used to scan the dictionary for each key.** With the copies removed,
+  it took 411 ms, mostly spent scanning. The Rust version used a hash map and took
+  36 ms. Langible now indexes keys with a hash map and keeps entries in insertion
+  order for iteration and display.
 - **The pipeline builds a new list at each stage.** Reserving space for those
   lists up front, along with removing copies, cut the time from 733 ms to 567 ms.
   Rust took 262 ms in a single pass.

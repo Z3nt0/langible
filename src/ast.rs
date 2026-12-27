@@ -110,7 +110,7 @@ impl Type {
             Self::Boolean => "bool".into(),
             Self::List(item) => format!("Vec<{}>", item.kind().rust_type()),
             Self::Dictionary(key, value) => format!(
-                "Vec<({}, {})>",
+                "_NgblDictionary<{}, {}>",
                 key.kind().rust_type(),
                 value.kind().rust_type()
             ),

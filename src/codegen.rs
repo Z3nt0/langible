@@ -6,7 +6,9 @@ use crate::validate::{
     ValidatedStatement, Value,
 };
 
-const PRELUDE: &str = r#"use std::io::{self, Write};
+const PRELUDE: &str = r#"use std::collections::{HashMap, hash_map::Entry};
+use std::hash::Hash;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 struct _NgblError {
@@ -116,9 +118,24 @@ impl<T: _NgblField> _NgblField for Vec<T> {
     }
 }
 
-fn _ngbl_show_dictionary<K: _NgblField, V: _NgblField>(output: &mut impl Write, entries: &[(K,V)]) -> io::Result<()> {
+#[derive(Clone)]
+struct _NgblDictionary<K, V> {
+    entries: Vec<(K, V)>,
+    positions: HashMap<K, usize>,
+}
+
+impl<K, V> _NgblDictionary<K, V> {
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(capacity),
+            positions: HashMap::with_capacity(capacity),
+        }
+    }
+}
+
+fn _ngbl_show_dictionary<K: _NgblField, V: _NgblField>(output: &mut impl Write, dictionary: &_NgblDictionary<K, V>) -> io::Result<()> {
     write!(output, "{{")?;
-    for (index, (key, value)) in entries.iter().enumerate() {
+    for (index, (key, value)) in dictionary.entries.iter().enumerate() {
         if index != 0 {
             write!(output, ", ")?;
         }
@@ -127,12 +144,12 @@ fn _ngbl_show_dictionary<K: _NgblField, V: _NgblField>(output: &mut impl Write, 
     writeln!(output, "}}")
 }
 
-fn _ngbl_lookup<K: Eq, V: Clone>(key: K, entries: &[(K,V)]) -> Option<V> {
-    _ngbl_index(entries, key).map(|index| entries[index].1.clone())
+fn _ngbl_lookup<K: Eq + Hash, V: Clone>(key: K, dictionary: &_NgblDictionary<K, V>) -> Option<V> {
+    _ngbl_index(dictionary, key).map(|index| dictionary.entries[index].1.clone())
 }
 
-fn _ngbl_index<K: Eq, V>(entries: &[(K,V)], key: K) -> Option<usize> {
-    entries.iter().position(|(k,_)| *k == key)
+fn _ngbl_index<K: Eq + Hash, V>(dictionary: &_NgblDictionary<K, V>, key: K) -> Option<usize> {
+    dictionary.positions.get(&key).copied()
 }
 
 enum _NgblUpdate<V> {
@@ -141,16 +158,26 @@ enum _NgblUpdate<V> {
     Remove,
 }
 
-fn _ngbl_update<K: Eq + Copy + _NgblField, V>(
-    entries: &mut Vec<(K,V)>, key: K, operation: _NgblUpdate<V>, line: usize, column: usize,
+fn _ngbl_update<K: Eq + Hash + Copy + _NgblField, V>(
+    dictionary: &mut _NgblDictionary<K, V>, key: K, operation: _NgblUpdate<V>, line: usize, column: usize,
 ) -> Result<(), _NgblError> {
-    match (_ngbl_index(entries, key), operation) {
-        (None, _NgblUpdate::Add(value)) => entries.push((key,value)),
-        (Some(index), _NgblUpdate::Change(value)) => entries[index].1 = value,
-        (Some(index), _NgblUpdate::Remove) => { entries.remove(index); }
-        (Some(_), _NgblUpdate::Add(_)) => return Err(_ngbl_error(line, column,
+    let entries = &mut dictionary.entries;
+    match (dictionary.positions.entry(key), operation) {
+        (Entry::Vacant(entry), _NgblUpdate::Add(value)) => {
+            entry.insert(entries.len());
+            entries.push((key, value));
+        }
+        (Entry::Occupied(entry), _NgblUpdate::Change(value)) => entries[*entry.get()].1 = value,
+        (Entry::Occupied(entry), _NgblUpdate::Remove) => {
+            let index = entry.remove();
+            entries.remove(index);
+            for (position, (shifted, _)) in entries.iter().enumerate().skip(index) {
+                dictionary.positions.insert(*shifted, position);
+            }
+        }
+        (Entry::Occupied(_), _NgblUpdate::Add(_)) => return Err(_ngbl_error(line, column,
             format!("key {} is already in the dictionary", key.field()))),
-        (None, _NgblUpdate::Change(_) | _NgblUpdate::Remove) => return Err(_ngbl_error(line, column,
+        (Entry::Vacant(_), _NgblUpdate::Change(_) | _NgblUpdate::Remove) => return Err(_ngbl_error(line, column,
             format!("key {} is not in the dictionary", key.field()))),
     }
     Ok(())
@@ -199,7 +226,7 @@ fn expression(value: &TypedExpression) -> String {
         Value::Boolean(value) => format!("{value}"),
         Value::Binding(BindingId(id)) => {
             if is_collection(value.kind) {
-                format!("_binding_{id}.to_vec()")
+                format!("_binding_{id}.clone()")
             } else {
                 format!("_binding_{id}")
             }
@@ -227,23 +254,7 @@ fn expression(value: &TypedExpression) -> String {
             value: item,
         } => list_append(value.kind, source, item),
         Value::RemoveEnd { source, end } => list_removal(source, *end, line, column),
-        Value::Dictionary(entries) => {
-            let mut rust = format!(
-                "{{\nlet mut _entries: {} = Vec::new();\n",
-                value.kind.rust_type()
-            );
-            for (key, entry) in entries {
-                rust.push_str(&format!(
-                    "_ngbl_update(&mut _entries, {}, _NgblUpdate::Add({}), {}, {})?;\n",
-                    expression(key),
-                    expression(entry),
-                    key.position.line,
-                    key.position.column
-                ));
-            }
-            rust.push_str("_entries\n}");
-            rust
-        }
+        Value::Dictionary(entries) => dictionary(value.kind, entries),
         Value::Lookup {
             key,
             source,
@@ -332,6 +343,25 @@ fn expression(value: &TypedExpression) -> String {
             stages,
         } => collection(*item, source, stages),
     }
+}
+
+fn dictionary(kind: Type, entries: &[(TypedExpression, TypedExpression)]) -> String {
+    let mut rust = format!(
+        "{{\nlet mut _entries: {} = _NgblDictionary::with_capacity({});\n",
+        kind.rust_type(),
+        entries.len()
+    );
+    for (key, entry) in entries {
+        rust.push_str(&format!(
+            "_ngbl_update(&mut _entries, {}, _NgblUpdate::Add({}), {}, {})?;\n",
+            expression(key),
+            expression(entry),
+            key.position.line,
+            key.position.column
+        ));
+    }
+    rust.push_str("_entries\n}");
+    rust
 }
 
 fn end_item(end: ListEnd, source: &TypedExpression, line: usize, column: usize) -> String {
@@ -494,14 +524,20 @@ fn update_in_place(target: BindingId, value: &TypedExpression) -> Option<String>
 }
 
 fn loop_source(source: &TypedExpression, body: &[ValidatedStatement]) -> String {
+    let entries = if matches!(source.kind, Type::Dictionary(..)) {
+        ".entries"
+    } else {
+        ""
+    };
     if let Value::Binding(id) = source.value {
         let mut updated = HashSet::new();
         collect_updates(body, &mut updated);
         if !updated.contains(&id) {
-            return format!("_binding_{}.iter().cloned()", id.0);
+            return format!("_binding_{}{entries}.iter().cloned()", id.0);
         }
+        return format!("_binding_{}{entries}.clone()", id.0);
     }
-    expression(source)
+    format!("{}{entries}", expression(source))
 }
 
 fn returned(value: &TypedExpression, bindings: &Bindings) -> String {

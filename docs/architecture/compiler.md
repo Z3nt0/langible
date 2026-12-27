@@ -43,10 +43,13 @@ is converted from a one-based integer to a checked slice index. Updating a `var`
 changes its binding without changing another binding's snapshot. General mutable
 values and ownership remain future work.
 
-[Dictionaries](../specs/dictionaries.md) lower to a vector of typed key-value
-pairs. Appending, replacing in place, and [order-preserving removal](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.remove)
-keep iteration and display deterministic without a separate index. Searches
-are linear, and checking each insertion can make literal construction quadratic.
+[Dictionaries](../specs/dictionaries.md) store typed key-value pairs in insertion
+order in a vector. A [hash map](https://doc.rust-lang.org/std/collections/struct.HashMap.html)
+maps each key to its vector position for expected constant-time searches. Adding
+appends a pair and changing replaces its value in place. [Removal](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.remove)
+shifts later pairs left and updates their positions, which takes linear time in
+the worst case. Display and iteration use the vector, so a loop that needs a
+snapshot copies only the pairs.
 Lookups and membership borrow named dictionaries. A lookup copies the selected
 value and evaluates its fallback only on a miss. The validator checks
 duplicate literal keys. Generated code checks computed collisions and invalid
@@ -124,7 +127,7 @@ those.
 
 Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)
-measures the cost of scanning dictionaries, eager stages, and call checks.
+measures dictionary updates, eager stages, and call checks.
 
 ## Files and processes
 
