@@ -75,7 +75,7 @@ fn a_changed_argument_is_lent_before_the_call_that_can_fail() {
         function(
             "function twice(change names: List of Text, name: Text) returns Integer\n    return twice(change names, name)\nend function\n"
         ),
-        "0: declare names: List at 1:23; declare name: Text at 1:44; change names: List at 2:25; read name: Text at 2:32; check at 2:12; return"
+        "0: declare names: List at 1:23; declare name: Text at 1:44; change names: List at 2:25; read name: Text at 2:32; check at 2:12; return\n1: return"
     );
 }
 
