@@ -89,7 +89,9 @@ let has_cai = scores has key "Cai"
 ## Updates
 
 Dictionaries are values. Updates produce a new dictionary, which `set` binds to a
-`var`. This keeps `set` as the only way to change a binding.
+`var`. Within one function or at top level, `set` is the only way to change a binding.
+The [ownership contract](ownership.md#look-and-change) supersedes the original rule
+that `set` is the only way anywhere: a call marked with `change` can also change it.
 
 ```text
 var roster = scores

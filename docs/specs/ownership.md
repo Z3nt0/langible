@@ -366,6 +366,32 @@ because `change` works on the caller's value itself and not on a copy, and
 nothing in either contract undoes a change. Recoverable errors now states
 [the same rule](recoverable-errors.md#clarification-values-changed-before-a-failure).
 
+### Clarification: `change` marks
+
+These points were settled before `change` was implemented. They are clarifications,
+not new decisions.
+
+- An error about a mark that must be removed or cannot be used points at the mark.
+  Every other ownership error points at the name. The error for a second mention
+  points at the later of the two mentions, whether or not it carries the mark.
+- A line break can follow the marked name, as it can follow any argument. It cannot
+  come between the mark and the name.
+- When `change` is followed by a value other than a name, or a call to a `change`
+  parameter receives an unmarked value without a name, the error is
+  `'change' needs the name of a 'var' binding; store the value with 'var' first`.
+  Words that can follow a binding named `change`, such as `is` and `adding`, keep
+  their meaning.
+- `change` on an `Integer`, `Text`, or `Boolean` parameter is the same error as on an
+  argument, at the mark in the declaration.
+- `quotient` and `remainder` take no marks. The error is the one for a function that
+  does not change its argument.
+- An argument is checked in this order: whether its mark fits the type of the named
+  value, its type, whether the marks match, and whether the name can be changed.
+- Loop names, collection items, names declared by `read`, and names after `as` in a
+  `try` block are fixed, so `change` reports them as immutable bindings.
+- `set` on a parameter without a mark keeps its current message.
+- The path of a `read ... from file` statement is a whole expression.
+
 ## Migration
 
 No existing valid program changes meaning or becomes an error. `let copy = scores`

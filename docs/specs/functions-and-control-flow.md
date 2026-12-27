@@ -117,10 +117,15 @@ a local name because their scopes do not overlap. Names do not escape their bloc
 Parameters and loop items behave as `let`: `set` cannot update them. A function can
 declare local `var` bindings and update them from its nested blocks. Top-level
 blocks can update an enclosing top-level `var`. Updates retain their inferred type.
+The [ownership contract](ownership.md#look-and-change) adds one exception: a parameter
+declared with `change` can be `set` and updated.
 
 Arguments are evaluated left to right. Lists cross function boundaries as independent
 value snapshots, matching existing owned-list behavior; no reference parameter or
 element mutation is added. Returning a list preserves the same value semantics.
+The [ownership contract](ownership.md#look-and-change) supersedes the exclusion of
+reference parameters for arguments marked with `change`, which update the caller's
+list, dictionary, or record. Unmarked arguments keep the rule above.
 
 ## Value functions
 
@@ -140,6 +145,8 @@ This slice prohibits reading or updating top-level `var` bindings. It also
 prohibits `show` in value functions, including inside nested blocks or called
 functions. This permits calls from collection stages without adding output or
 external mutation. Checked failures still propagate and remain observable.
+Calls with a [`change` argument](ownership.md#look-and-change) are not allowed in
+collection stages, so this still holds for functions that change a parameter.
 
 At most 128 Langible function calls may be active, including direct and
 mutual recursion. Exceeding it reports a source-positioned runtime error at the

@@ -133,7 +133,9 @@ Show score of ana.
 ### Changing
 
 - `set score of ana to 95` needs a `var` binding, or one declared with
-  `Let ... start at`. Parameters and loop items cannot be updated, as today.
+  `Let ... start at`. Parameters and loop items cannot be updated, as today. The
+  [ownership contract](ownership.md#look-and-change) adds parameters declared with
+  `change`.
 - The new value is evaluated first, using the current values, then the field is
   replaced. The value must have the field's type.
 - Only a field of a named binding can be changed. To change a record inside a
@@ -143,7 +145,9 @@ Show score of ana.
 
 - Records are values. `let before = ana` keeps its own copy, passing a record to
   a function or returning one never lets a change reach another binding, and a
-  `for each` loop keeps its snapshot. This matches lists and dictionaries.
+  `for each` loop keeps its snapshot. This matches lists and dictionaries. The
+  [ownership contract](ownership.md#look-and-change) adds one exception: an argument
+  marked with `change` lets the function change the caller's record.
 - Two records have the same type only when they come from the same declaration.
   Matching fields are not enough.
 - A record name can be written wherever `Text` can be a type: parameters,
