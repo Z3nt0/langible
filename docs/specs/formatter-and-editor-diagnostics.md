@@ -107,7 +107,7 @@ constructs that contain it:
 
 | Construct | Contains the lines after | and before |
 | --- | --- | --- |
-| `function`, `record`, `if`, `while`, `repeat`, `for each`, in each form it has | the header | the closing `end` or `End.` |
+| `function`, `record`, `if`, `while`, `repeat`, `for each`, `try`, in each form it has | the header | the closing `end` or `End.` |
 | `from item in source` | the header | its `end` |
 | `From names:` | the header | its `End.` |
 | Multiline `dictionary` | the `dictionary` line | its `end` |
@@ -115,7 +115,8 @@ constructs that contain it:
 
 So a closing line starts at the same level as the line that opened its
 construct. `else`, `Else`, `else if`, and `Else if` lines sit at the level of
-their `if`. A block header that continues over several lines inside brackets is
+their `if`, and `otherwise` and `Otherwise` lines of a `try` block sit at the level of
+their `try`. A block header that continues over several lines inside brackets is
 not part of the block's body; only its expanded brackets indent it.
 
 ### Line breaks inside brackets
@@ -149,7 +150,7 @@ the grammar requires.
 - Blank lines the author wrote are kept, but two or more in a row become one.
 - No blank line starts or ends the file.
 - No blank line follows the opening line of a construct, precedes its closing
-  line, or sits next to an `else` line.
+  line, or sits next to an `else` line or the `otherwise` line of a `try` block.
 - The formatter never adds a blank line.
 
 ### Spaces
@@ -197,6 +198,27 @@ above. This section states how.
 `record`, `Record`, `read`, `Read`, `of`, `argument`, and `file` can also be names.
 The parser decides, so a function named `Record` is laid out as a call, and a field
 named `End` does not close its record.
+
+### Recoverable errors
+
+[Recoverable errors](recoverable-errors.md) follow the rules above. This section
+states how.
+
+- `or fails with Record` stays on the function's header line, with one space between
+  words. In the sentence form, `:` follows the record name directly.
+- `fail with expression` is laid out like `return expression`. The sentence form ends
+  with `.` directly after the expression.
+- `try call otherwise fallback` and `try call otherwise fail` stay on one line, except
+  where an argument or the fallback holds an expanded bracket or a multiline
+  construct. The call after `try` has no space before its `(`. A `(` after
+  `otherwise` is a grouping parenthesis.
+- A `try` block has two bodies, each one level in: one after the `try` line and one
+  after the `otherwise` line. The rules for blank lines treat the `otherwise` line as
+  they treat `else`.
+
+`try`, `fail`, `fails`, and `otherwise` can also be names. The parser decides, so a
+function named `try` or `fail` is laid out as a call, and the `otherwise` of a lookup
+or a `try` expression never changes the indentation.
 
 ### Before and after
 
@@ -307,6 +329,55 @@ var ben = Student(
     ]
 )
 set name of ben to name of (ana)
+```
+
+Recoverable errors, in both forms of the `try` block:
+
+```text
+function half(n:Integer) returns Integer or  fails with Odd
+if remainder (n,2) is 1
+
+fail   with Odd(value : n)
+end
+return quotient (n,2)
+end
+show try half (7) otherwise(0-1)
+try half (
+7) as result
+
+show result
+
+otherwise   as problem
+
+show problem
+end try
+Try half(8) as result :
+Show result .
+Otherwise :
+Show 0 .
+End .
+```
+
+```text
+function half(n: Integer) returns Integer or fails with Odd
+    if remainder(n, 2) is 1
+        fail with Odd(value: n)
+    end
+    return quotient(n, 2)
+end
+show try half(7) otherwise (0 - 1)
+try half(
+    7
+) as result
+    show result
+otherwise as problem
+    show problem
+end try
+Try half(8) as result:
+    Show result.
+Otherwise:
+    Show 0.
+End.
 ```
 
 ## Meaning preservation
@@ -582,6 +653,10 @@ stack notes in the [compiler architecture](../architecture/compiler.md).
 | Record values split over lines, with and without a line break after `(` | One labelled value per line; one line |
 | `score of(best (students))`, `set score  of ana to 95` | `score of (best(students))`, `set score of ana to 95` |
 | `read` from an argument and from a file, in both forms | One line; `.` directly after the type in the sentence form |
+| `or  fails with Odd`, `fail   with Odd(value : n)` | `or fails with Odd`, `fail with Odd(value: n)` |
+| `try half (7) otherwise(0-1)` | `try half(7) otherwise (0 - 1)` |
+| `try` blocks in both forms, unindented, with blank lines around `otherwise` | Both bodies one level in; `otherwise` at the level of `try`; no blank line beside it |
+| Functions named `try` and `fail`, bindings named `otherwise` and `fail` | Same tokens and program |
 | Function named `Record`, field named `End`, binding named `read` | Same tokens and program |
 | Unknown record, missing field, or `argument 0` in JSON mode | The human message and position; `"fix":null`; exit 1 |
 | Binding or function named `if`, `from`, or `dictionary` | Same tokens and program |
