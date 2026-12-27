@@ -122,8 +122,24 @@ failures, runtime errors that stay unhandled, the call limit, names such as `try
 implementation. All but one stopped at `or fails with` in a signature. The other
 found `try` and `fail` missing from the unknown-statement message. The test for the
 [missing student](../../examples/missing-student.ngbl) example was added with the
-example. The rule that changes made through `change` survive a failure has no test
-until ownership is implemented.
+example. The rule that changes made through `change` survive a failure is tested in
+`tests/ownership.rs`.
+
+`tests/ownership.rs` covers the [ownership contract](../specs/ownership.md): `change`
+on lists, dictionaries, records, and resources, giving, views, `release`, paths through
+branches, loops, `try` blocks, and skipped operands, changes kept after a failure,
+marks across files, words such as `change` and `resource` used as names, both forms, and
+the exact diagnostics. Its 16 tests for `change` first failed because a parameter could
+not have a mark. Of its 21 tests for resources, 20 first failed because
+`resource record` was not a statement. The other checks that existing names keep
+working, and passed throughout. The test for the [tickets](../../examples/tickets.ngbl)
+example was added with the example.
+
+`src/ownership/tests.rs` checks the blocks behind those rules. Nine tests compare the
+representation of small programs and first failed against an empty lowering. Ten check
+the release order and first failed because `resource record` was not a statement. They
+also compile the same program with a `Drop` implementation added to each resource, and
+compare the order that `rustc` produces.
 
 `tests/modules.rs` covers the [module contract](../specs/modules.md) through the CLI
 with several files in a temporary folder: the
@@ -157,7 +173,9 @@ declarations and `read` lines were already laid out correctly. The cases for
 did not mark the `(` of a call after `try` or the `otherwise` line of a `try` block.
 The cases for `use` lines were added after the parser accepted them and passed at once.
 Run against the compiler before modules, all of them failed on the first `use`. One
-checks that `format` neither reads nor changes a used file.
+checks that `format` neither reads nor changes a used file. The cases for ownership
+marks also passed at once, because `change`, `give`, and `look` are spaced like other
+words and a resource record already had its marks.
 
 `src/formatter/tests.rs` generates Rust before and after formatting with every
 position replaced by one value, and requires the same Rust or the same diagnostic. It
@@ -220,7 +238,8 @@ reports a missing file, because `compile` has no files. Each call to
 `langible::compile` must finish within 30 seconds without panicking and either
 generate Rust or report a positive line and column no later than one line past
 the source. Each case also goes through the formatter. A source that parses must
-keep its diagnostic, apart from positions, and must not change when formatted again.
+keep its diagnostic, apart from positions, including any named inside the message, and
+must not change when formatted again.
 A source that does not parse must report the compiler's error. The test never builds
 or runs the generated Rust.
 
@@ -269,6 +288,11 @@ Recoverable errors added four forms, measured on the same day in debug with Rust
 1.100.1: `try` blocks and `otherwise` blocks need 686 KiB, `try` expressions 760 KiB,
 and `try` fallbacks 672 KiB. The largest result, for `if` blocks, was 802 KiB. After
 modules were added, it was 815 KiB.
+
+Ownership added five forms: calls with `change` and calls with `give` need 799 KiB,
+fallbacks that use a resource 871 KiB, blocks that each own a resource 851 KiB, and
+loops that each own one 715 KiB. The largest result is now 903 KiB, for `try`
+expressions. That leaves 121 KiB before the guard fails.
 
 ## Developer preview
 
@@ -339,7 +363,7 @@ The original text milestone remains documented in the
 
 Resolve the remaining language behavior before implementing those cases. Then
 derive executable tests from the agreed outcomes, observe their intended failures,
-and implement the next slice. Additional numeric types, general ownership,
+and implement the next slice. Additional numeric types, resources inside collections,
 functions without a result, and further collection behavior cannot be inferred from
 the Rust backend.
 

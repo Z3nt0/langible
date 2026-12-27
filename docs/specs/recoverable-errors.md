@@ -2,8 +2,9 @@
 
 Status: implemented language contract, 2026-12-27. The creator approved the
 recommended option of each decision, D1 to D10, before implementation.
-`tests/recoverable_errors.rs` encodes the acceptance cases below. The rules for
-`change` parameters wait for the [ownership contract](ownership.md).
+`tests/recoverable_errors.rs` encodes the acceptance cases below. The cases for
+`change` parameters are in `tests/ownership.rs`, with the
+[ownership contract](ownership.md).
 
 This contract extends the [functions and control-flow contract](functions-and-control-flow.md)
 and depends on [named records](records.md). It is the second of three contracts for
@@ -176,8 +177,8 @@ runtime error at 14:6: unhandled failure: MissingName(name: "Zed")
 ### Values changed before a failure
 
 The [ownership contract](ownership.md#look-and-change) lets a function change its
-caller's value through a `change` parameter. Until that is implemented, a function
-that fails cannot have changed anything its caller can see.
+caller's value through a `change` parameter. Without one, a function that fails
+cannot have changed anything its caller can see.
 
 - A failure undoes nothing. The caller's value keeps every change made through
   `change` before the failure. This holds for a fallback, `otherwise fail`, and a

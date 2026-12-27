@@ -53,8 +53,9 @@ After this example, `pass_mark` is `80` and `passed` is `1`.
 
 The distinction concerns bindings. Updates preserve the type inferred by the
 declaration. Current text values and integer-list elements cannot be mutated, and
-list bindings/pipelines preserve value snapshots. General sharing, ownership, and
-mutation of future value types require further decisions.
+list bindings/pipelines preserve value snapshots. The
+[ownership contract](ownership.md) adds changing a caller's value with `change` and
+resources that have one owner.
 
 ## Selected collection direction
 
@@ -173,7 +174,8 @@ that nontechnical users can understand or safely edit the language.
 - Grammar beyond the implemented subset, comments, and further
   statement-continuation forms.
 - Additional numeric types, binding annotations, non-integer equality, and missing values.
-- Ownership, mutable values, and effects beyond the function contract.
+- Resources inside collections or records, stored references, and effects beyond the
+  function and [ownership](ownership.md#out-of-scope) contracts.
 - Functions without a result, output functions, top-level constant capture,
   `break`, and `continue`.
 - `show` formatting for future value types.

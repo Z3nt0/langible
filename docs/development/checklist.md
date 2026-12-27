@@ -48,6 +48,10 @@ examples. Open items are candidates to consider as the language develops.
 - [x] Define modules and imports for sharing code across source files, under the
   [module contract](../specs/modules.md). See the
   [two-file roster example](../../examples/roster/report.ngbl).
+- [x] Let a function change a caller's list, dictionary, or record with `change`, and
+  follow resources that have one owner, under the
+  [ownership contract](../specs/ownership.md). See the
+  [tickets example](../../examples/tickets.ngbl).
 - [ ] Define additional collection types as programs need richer data.
 
 ## Complete programs and tooling

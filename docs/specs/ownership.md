@@ -1,11 +1,13 @@
 # Ownership and resource lifetimes
 
-Status: approved language contract, 2026-12-27 (not yet implemented). The creator
-approved the recommended option of each decision, D1 to D10.
+Status: implemented language contract, 2026-12-27. The creator approved the
+recommended option of each decision, D1 to D10, before implementation.
+`tests/ownership.rs` encodes the acceptance cases below, and
+`src/ownership/tests.rs` encodes the release cases.
 
 This contract covers [roadmap milestone 5](../roadmap.md#5-define-ownership-and-resource-lifetimes):
 which values copy or move, how shared and exclusive borrows work, and when
-resources are released. It starts from today's
+resources are released. It starts from the earlier
 [list](numbers-and-collections.md#integer-lists), [text list](text-lists.md),
 [list update](list-updates.md), and [dictionary](dictionaries.md) behavior, where
 every value acts as an independent copy.
@@ -18,7 +20,7 @@ not define them. See [relation to other contracts](#relation-to-other-contracts)
 
 - **Values are copied.** Numbers, text, Booleans, lists, dictionaries, and plain
   records behave like a photocopy. Changing one copy leaves the others alone.
-  This is how programs work today.
+  This is how programs without resources work.
 - **Resources are handed over.** A resource is like the only key to a door. One
   name holds it at a time. This name is its *owner*.
 - **Look.** Unless a call says otherwise, a function only looks at what it is
@@ -176,7 +178,7 @@ and `Release ticket.`
 ### Look and change
 
 - A parameter without a mark looks. It cannot be `set`, changed, or given away.
-  This is today's parameter behavior.
+  Parameters behaved this way before this contract.
 - A `change` parameter can be `set` and updated, including one field with
   `set owner of ticket to name`, and can be passed on with `change`. The caller's
   value has the new content when the function returns.
@@ -496,7 +498,7 @@ and functions with these names keep working:
 - `give name` and `look name` are also read as a whole declaration or `set`
   value, and `release name` as a whole statement.
 
-All of these forms are errors today.
+All of these forms were errors before this contract.
 
 A later contract that lets records or collections hold resources would need
 rules for moving part of a value. None are assumed here.
@@ -538,13 +540,14 @@ rule. Returning a `change` parameter copies it, as returning a parameter does no
 A `change` parameter is a Rust `&mut`, so `set` and the in-place updates need a
 different form for it than for a local.
 
-### Suggested slices
+### Order of implementation
 
-1. `change` on lists and dictionaries. No records and no new representation.
-2. The intermediate representation, resource records, and `give`.
-3. Views and `release`.
+1. `change` on lists, dictionaries, and plain records, without a new representation.
+2. The intermediate representation, with no change to any program.
+3. Resource records, `give`, views, and `release`.
 
-Slices 2 and 3 depend on the records contract.
+The [compiler architecture](../architecture/compiler.md#ownership-check) describes
+the result.
 
 ## Acceptance cases
 
@@ -645,9 +648,9 @@ release prints nothing (D2). Runtime cases also check output and exit status.
   [resource records](#resource-records).
 - **[Recoverable errors](recoverable-errors.md)** leave a block like `return`
   does, so the same release rules apply. Changes already made through `change`
-  stay, which a program can see once it continues after a failure. Neither
-  contract says whether a function can declare a resource record after
-  `or fails with`. Settle that before implementing resources.
+  stay, which a program can see once it continues after a failure. A function
+  cannot declare a resource record after `or fails with`. See the
+  [clarification](#clarification-resources).
 - **[Modules](modules.md)** treat parameter marks as part of an exported
   function's signature. A `use` line can list a resource record like any record.
 

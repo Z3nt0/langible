@@ -52,6 +52,7 @@ benchmark with `cargo bench --no-run --locked` but does not run measurements.
 | `cargo run --locked --offline -- run examples/tree-traversal.ngbl` | Total folder sizes and count folder levels with recursion |
 | `cargo run --locked --offline -- run examples/student-roster.ngbl` | Read, change, and return named records held in a list |
 | `cargo run --locked --offline -- run examples/missing-student.ngbl` | Look up students by name, and handle, replace, or pass on a failure |
+| `cargo run --locked --offline -- run examples/tickets.ngbl` | Change a caller's list, and look at, change, give away, and release a resource |
 | `cargo run --locked --offline -- run examples/roster/report.ngbl` | Use a record and a function that can fail from a second file, `people.ngbl` |
 | `cargo run --locked --offline -- run examples/score-report.ngbl` | List the students who meet an editable score cutoff and count them |
 | `cargo run --locked --offline -- run examples/score-report-from-file.ngbl examples/scores.txt 80` | Read the sample roster and show the three students who meet the cutoff |

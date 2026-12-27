@@ -26,7 +26,8 @@ I started Langible to try the opposite. Its name combines **language** and
 happening:
 
 - `let` names a value that stays the same. `var` names one that can change.
-- `set name to value` is the only way to change a `var`, so every update is visible.
+- A `var` changes only where you see `set name to value` or pass `change name` to a
+  function, so every update is visible.
 - `show` prints a value.
 - Collection steps read top to bottom, like `keep where`, `transform each`,
   `take`, and `sort ascending`, and run in the order they are written.
@@ -84,7 +85,7 @@ end function
 show passing_total([72, 91, 84])
 ```
 
-This prints `175`. Functions read only their inputs and their own local values, and
+This prints `175`. Functions use only their inputs and their own local values, and
 cannot `show`, so everything a function depends on appears in its first line. The
 [functions and control-flow contract](docs/specs/functions-and-control-flow.md)
 defines scopes, return checking, and recursion limits. The
@@ -149,6 +150,24 @@ use Student, find_student from "people.ngbl"
 The [roster example](examples/roster/report.ngbl) shares a record and a function
 that can fail between two files.
 
+A function can [change a caller's value](docs/specs/ownership.md) only when both sides
+say so.
+
+```text
+function add_visitor(change visitors: List of Text, name: Text) returns Integer
+    set visitors to visitors adding name
+    return length of visitors
+end function
+
+var visitors = ["Ana"]
+show add_visitor(change visitors, "Ben")
+show visitors
+```
+
+This prints `2`, then `["Ana", "Ben"]`. The same contract adds
+[resource records](examples/tickets.ngbl), which have one owner at a time. Using one
+after it was given away is reported before the program runs.
+
 ## Status
 
 The compiler supports text, checked signed 64-bit integers, arithmetic and integer
@@ -162,7 +181,12 @@ place names in a graph. [Named records](docs/specs/records.md) hold fields of
 different types, and lists and dictionaries can hold records. A function can declare
 a [recoverable error](docs/specs/recoverable-errors.md), and every call to it uses
 `try` to handle the failure, replace it with a fallback, or pass it on. A file can
-[use records and functions](docs/specs/modules.md) from other files.
+[use records and functions](docs/specs/modules.md) from other files. A function can
+update a caller's list, dictionary, or record through a
+[`change` parameter](docs/specs/ownership.md). A `resource record` is never copied: it is
+looked at, changed, given away, or released, and the compiler checks every path.
+Releasing one has no visible effect yet, because no resource holds a file or anything
+else outside the program.
 
 Top-level [`read` declarations](docs/specs/external-inputs.md) accept text or
 integer arguments and load UTF-8 files into ordered dictionaries of names and
@@ -194,6 +218,7 @@ cargo run --locked --offline -- run examples/functions.ngbl
 cargo run --locked --offline -- run examples/dictionaries.ngbl
 cargo run --locked --offline -- run examples/student-roster.ngbl
 cargo run --locked --offline -- run examples/missing-student.ngbl
+cargo run --locked --offline -- run examples/tickets.ngbl
 cargo run --locked --offline -- run examples/roster/report.ngbl
 ```
 
@@ -250,6 +275,7 @@ defines the layout and the JSON fields.
 - [Record contract](docs/specs/records.md)
 - [Recoverable errors contract](docs/specs/recoverable-errors.md)
 - [Module contract](docs/specs/modules.md)
+- [Ownership contract](docs/specs/ownership.md)
 - [Formatter and editor diagnostics contract](docs/specs/formatter-and-editor-diagnostics.md)
 - [Compiler architecture](docs/architecture/compiler.md)
 - [Developer preview](docs/development/developer-preview.md)

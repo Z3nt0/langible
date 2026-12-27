@@ -147,7 +147,9 @@ Show score of ana.
   a function or returning one never lets a change reach another binding, and a
   `for each` loop keeps its snapshot. This matches lists and dictionaries. The
   [ownership contract](ownership.md#look-and-change) adds one exception: an argument
-  marked with `change` lets the function change the caller's record.
+  marked with `change` lets the function change the caller's record. It also adds
+  [`resource record`](ownership.md#resource-records), whose values move instead of
+  being copied.
 - Two records have the same type only when they come from the same declaration.
   Matching fields are not enough.
 - A record name can be written wherever `Text` can be a type: parameters,

@@ -28,7 +28,8 @@ Rust syntax or semantic rule.
 | `lexer` | Recognize tokens and retain source positions |
 | `parser` | Produce source statements, blocks, and expressions; check `end` labels and function-only statements |
 | `formatter` | Lay out the original tokens from the parser's layout marks, and check the result |
-| `validate` | Resolve names and function signatures, infer types, enforce lexical scopes, binding updates, return coverage, and declared failures |
+| `validate` | Resolve names and function signatures, infer types, enforce lexical scopes, binding updates, return coverage, declared failures, marks, and where resources can be |
+| `ownership` | Follow resources through blocks, loops, and errors, and reject a use after a resource was handed over |
 | `codegen` | Emit Rust functions and statements from validated input, escaping text as data |
 | `prelude` | Select the runtime helpers that a generated program needs |
 | `driver` | Stage files, invoke `rustc`, publish outputs, execute on `run`, clean up |
@@ -49,8 +50,8 @@ scalars use `&'static str`, `i64`, or `bool`. Integer lists use
 `Vec<i64>`. Referenced lists are copied when an owned value is needed. Display,
 length, and indexed reads borrow existing lists. A [list position](../specs/list-access.md)
 is converted from a one-based integer to a checked slice index. Updating a `var`
-changes its binding without changing another binding's snapshot. General mutable
-values and ownership remain future work.
+changes its binding without changing another binding's snapshot. Resource records are
+never copied, as the [ownership check](#ownership-check) describes.
 
 A nonempty list containing only integer or text literals copies a constant
 slice into a fresh vector. This lets Rust compile a large literal as data
@@ -94,8 +95,11 @@ a record's label comes from the declaration table. It also decides whether
 Lists, dictionaries, and records are values in the source language. Generated code skips a
 copy only where a program cannot observe the difference:
 
-- Function parameters borrow the caller's list, dictionary, or record. Parameters cannot be
-  updated, so the caller's value cannot change during the call.
+- Function parameters borrow the caller's list, dictionary, or record. The caller's
+  value cannot change during the call, because a name passed with `change` cannot appear
+  twice in one expression.
+- A `change` parameter is a Rust `&mut`, so the function updates the caller's value in
+  place. The in-place updates below work through it too.
 - `set d to d adding ...`, `changing`, or `removing` changes the stored dictionary
   directly. The key and value are evaluated first because both can read the old
   dictionary. An update from another binding, or a chain of updates, copies once.
@@ -106,10 +110,10 @@ copy only where a program cannot observe the difference:
 - Reading a field of a named record copies only that field. Display, length, and
   item reads borrow a list field.
 - `for each` borrows a named source unless the loop body, including nested blocks,
-  updates that binding or one of its fields. In that case the loop keeps its own
-  snapshot. A loop over a list field always copies the list.
+  updates that binding or one of its fields, or passes it with `change`. In that case
+  the loop keeps its own snapshot. A loop over a list field always copies the list.
 - Returning a local list, dictionary, or record moves it out of the function. Returning a
-  parameter copies it.
+  parameter copies it, except a `give` parameter, which moves.
 
 Other uses that need an owned value, such as `let copy = scores` or the source of a
 pipeline, still copy. Reading a record from a list copies the whole record, even
@@ -179,9 +183,9 @@ is marked `#[cold]` and `#[inline(never)]` so its code does not shift the layout
 program's loops.
 
 Blocks and expressions share one 128-level nesting budget in the parser. Recursive
-descent at that limit measured up to about 800 KiB of stack in debug builds and
-240 KiB in release, while the Windows main thread provides 1 MiB. The CLI runs on a
-thread with a 16 MiB stack, so bounded input cannot overflow it in either profile.
+descent at that limit measured up to about 900 KiB of stack in debug builds, while the
+Windows main thread provides 1 MiB. The CLI runs on a thread with a 16 MiB stack, so
+bounded input cannot overflow it in either profile.
 Library callers that pass maximally nested source must provide at least 1 MiB,
 plus whatever their own calls use.
 
@@ -209,6 +213,55 @@ with a 1 MiB stack and fails when these frames grow past it.
 Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)
 measures dictionary updates, eager stages, and call checks.
+
+## Ownership check
+
+This implements the [ownership contract](../specs/ownership.md). The rules that need no
+flow analysis stay in the validator: whether marks match, whether a name can be changed,
+where a resource can be, second mentions, and collection stages. `validate::marks` and
+`validate::resources` hold them.
+
+The other rules depend on the path that reaches a line. After a file passes every other
+check, `ownership` lowers each function body and the top-level statements into basic
+blocks, uses the blocks for checks, and drops them. The generator still works from the
+validated tree. The [contract](../specs/ownership.md#d10-where-ownership-is-checked)
+gives the reasons.
+
+- `ir` defines the representation. A body has locals, blocks, and a list of open
+  resources. Each operation keeps its source position: declare, read, change, assign,
+  make, move to a local, hand over to a call, release, or `Check` for a step that can
+  stop the program. A block ends in a jump, a branch, a return, or a failure.
+- `lower` builds the blocks in evaluation order and decides where resources are
+  released. Every `Check` and every early exit refers to the resources that are open at
+  that point, as a linked chain from the innermost one outward. The chain is shared, so
+  an error exit costs one number instead of a block of its own.
+- `flow` finds the first problem in a body. It runs forward for what each name still
+  holds and where it was lost, and backward for how long each view is used.
+- `invariants` checks the lowering itself in debug builds: a local has a value on every
+  path to its use, and every error exit releases each resource that is still held once.
+  A failure there is a compiler defect.
+
+If a file has several problems, the one with the earliest position is reported. A
+release build skips the lowering when a program declares no resource record. A debug
+build lowers every program, so the test suite covers the lowering with all programs.
+
+The time grows with the number of resources multiplied by the number of blocks in one
+body. A generated program with 1,500 resources and 6,000 blocks took 0.8 seconds to
+check in release and 22 seconds in debug, where the invariants also run.
+
+| Source | Generated Rust |
+| --- | --- |
+| `resource record` | A structure without `Clone` |
+| `change` parameter and argument | `&mut` |
+| `give` parameter and argument | The structure by value |
+| `let seen = look name` | A shared reference |
+| `release name` | `drop` |
+
+Rust drops the remaining resources at the end of their blocks, which matches the order
+in the contract. A resource record has no code to run on release, so that order is
+checked on the representation and, in unit tests, against `rustc` with a `Drop`
+implementation added to the generated structure. A program that passes `check` must
+compile. An ownership error from `rustc` is a compiler defect.
 
 ## Used files
 

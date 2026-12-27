@@ -14,6 +14,7 @@
   [record contract](docs/specs/records.md),
   [recoverable errors contract](docs/specs/recoverable-errors.md),
   [module contract](docs/specs/modules.md),
+  [ownership contract](docs/specs/ownership.md),
   [external inputs contract](docs/specs/external-inputs.md),
   [formatter and editor diagnostics contract](docs/specs/formatter-and-editor-diagnostics.md),
   and [compiler architecture](docs/architecture/compiler.md) before changing compiler
@@ -24,6 +25,7 @@
   eager integer and text lists, ordered dictionaries, flat named records, typed value functions,
   recoverable errors with `try` and `fail with`,
   records and functions from other files with `use`,
+  `change` parameters, resource records with `give`, `look`, and `release`,
   top-level reads of arguments and UTF-8 roster files,
   and `if`/`else if`/`else`, `while`, `repeat`, and `for each` blocks;
   broader language features remain unimplemented.

@@ -98,6 +98,12 @@ and source locations. Verify that the compiler accepts valid transfers and
 rejects use-after-move, conflicting borrows, and references that outlive their
 owners.
 
+The [ownership contract](specs/ownership.md) is implemented, including the
+[representation](architecture/compiler.md#ownership-check) and these acceptance cases.
+The first resource is a record that holds nothing outside the program, so releasing it
+has no visible effect. Files and other external resources, resources inside
+collections, and an evaluation of the wording with readers remain open.
+
 ## 6. Establish native interoperability
 
 Keep the [Rust-generation backend](adr/0001-rust-native-compiler.md) while

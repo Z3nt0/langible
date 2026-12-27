@@ -22,7 +22,8 @@ baseline and remaining proposals.
 - The reserved names are `let`, `var`, `set`, `to`, `show`, `end`, `true`,
   `false`, `not`, `and`, `or`, `quotient`, and `remainder`. Other words are
   contextual. For example, `is`, `repeat`, `times`, `from`, `take`, `lookup`,
-  `first`, `item`, `record`, `of`, `try`, `fail`, `use`, `List`, and `empty` are available as names. The parser
+  `first`, `item`, `record`, `of`, `try`, `fail`, `use`, `change`, `give`, `look`,
+  `release`, `resource`, `List`, and `empty` are available as names. The parser
   recognizes their special meanings in the corresponding forms.
 - A text literal is double-quoted Unicode text. Escape a quote with `\"`, a
   backslash with `\\`, LF with `\n`, CR with `\r`, and a tab with `\t`. Raw
@@ -80,11 +81,15 @@ A name can be declared once per scope and cannot shadow a visible binding or
 any function or record name. Function bodies, loop bodies, and individual branches have
 lexical scopes. Sibling blocks can reuse a name. Local bindings are recreated
 each time a loop body runs and go out of scope when the body ends. Parameters
-and loop names are fixed. A block can update an enclosing `var` it can see.
+and loop names are fixed, except a parameter marked with
+[`change`](#changing-a-callers-value). A block can update an enclosing `var` it can
+see.
 
 Lists, dictionaries, and records have value semantics. Binding one, passing it
 to a function, or returning it preserves the value at that point. Updating one
-binding does not change a separate binding initialized from that value.
+binding does not change a separate binding initialized from that value. Only a call
+that is given [`change name`](#changing-a-callers-value) can change a caller's value.
+[Resource records](#resource-records) are not copied.
 
 [Selected declarations and updates](../specs/language-syntax.md#selected-declarations-and-updates)
 and [scopes and values](../specs/functions-and-control-flow.md#scopes-and-values).
@@ -365,7 +370,8 @@ its operand is a record, `length of` reads a field named `length`.
 A field update evaluates the new value with the current values, then replaces
 the field. The value must have the field's type. Only a field of a named binding
 can be changed. To change a record in a list or dictionary, copy it into a `var`
-first. Parameters and loop names stay fixed.
+first. Loop names and parameters without [`change`](#changing-a-callers-value) stay
+fixed.
 
 Two records have the same type only when they come from the same declaration.
 `is` and `is not` do not compare records, and pipelines do not take lists of
@@ -486,6 +492,150 @@ function checked(score: Integer) returns Integer or fails with TooLow
     return score
 end function
 show checked(5)
+```
+
+## Changing a caller's value
+
+A parameter without a mark only looks at its argument. Write `change` before the
+parameter name to let the function update the caller's value, and write it again in
+each call.
+
+| Form | Meaning |
+| --- | --- |
+| `change name: Type` in a signature | The function can `set` this parameter, and the caller's value changes with it |
+| `f(change name)` | Lend `name` to a `change` parameter |
+
+`change` works on lists, dictionaries, records, and [resource records](#resource-records).
+The argument is the name of a `var`, or of a `change` parameter. Integers, text, and
+Booleans are returned as new values instead. The marks on the parameter and the
+argument must match.
+
+In one expression, a name written with `change` cannot appear a second time. Store
+what the expression needs with `let` first. Collection stages cannot use `change`. A
+`for each` loop keeps its snapshot when its body changes the source this way.
+
+A failure undoes nothing. When a function changes a value and then
+[fails](#recoverable-errors), the caller's value keeps the change.
+[Ownership contract](../specs/ownership.md#look-and-change).
+
+```ngbl
+function add_visitor(change visitors: List of Text, name: Text) returns Integer
+    set visitors to visitors adding name
+    return length of visitors
+end function
+
+var visitors = ["Ana"]
+let copy = visitors
+show add_visitor(change visitors, "Ben")
+show visitors
+show copy
+```
+
+```text
+2
+["Ana", "Ben"]
+["Ana"]
+```
+
+```ngbl fails
+function add_visitor(change visitors: List of Text, name: Text) returns Integer
+    set visitors to visitors adding name
+    return length of visitors
+end function
+var visitors = ["Ana"]
+show add_visitor(visitors, "Ben")
+```
+
+## Resource records
+
+A resource has one owner at a time and is never copied. Write `resource` before a
+[record](#records) declaration to make its values resources. The sentence header is
+`Resource record Name:`. Making one, reading and changing its fields, and showing it
+work as for other records.
+
+| Form | Meaning |
+| --- | --- |
+| `f(name)` | Let the function look at the resource |
+| `f(change name)` | Let the function change the resource |
+| `give name: Type` in a signature | The function becomes the owner |
+| `f(give name)` | Hand the resource over to the function |
+| `let other = give name`, `set other to give name` | Hand the resource over to another name |
+| `let seen = look name` | Declare a view, which only reads the resource |
+| `release name`, `Release name.` | Release the resource now |
+
+A new resource, a function result, and `return name` need no `give`. A resource
+cannot be a list item, a dictionary value, or a record field, and a function cannot
+fail with one.
+
+After `give name` or `release name`, the name cannot be used. A `var` can be `set` to a
+new resource and used again. The compiler does not evaluate conditions, so a name that
+is given away on any path to a line cannot be used there. A loop body cannot give away
+a resource from outside the loop unless it sets a new one before the round ends.
+
+A view can be read, passed to a parameter without a mark, and viewed again. It cannot
+be given away, changed, returned, or declared with `var`. While a later line still
+uses the view, its owner cannot be changed, replaced, given away, or released.
+
+A resource is released when the block that owns it ends, in reverse order of
+declaration. `return`, a failure, and a runtime error also release what the blocks
+they leave still own. A `set` releases the old resource after the new value is ready.
+Releasing a resource record has no visible effect in this version.
+[Ownership contract](../specs/ownership.md).
+
+```ngbl
+resource record Ticket
+    owner: Text
+end record
+
+function label(ticket: Ticket) returns Text
+    return owner of ticket
+end function
+
+function rename(change ticket: Ticket, name: Text) returns Boolean
+    set owner of ticket to name
+    return true
+end function
+
+function redeem(give ticket: Ticket) returns Text
+    return owner of ticket
+end function
+
+var ticket = Ticket(owner: "Ana")
+let seen = look ticket
+show label(seen)
+show rename(change ticket, "Ben")
+show redeem(give ticket)
+set ticket to Ticket(owner: "Cai")
+let kept = give ticket
+show kept
+release kept
+```
+
+```text
+Ana
+true
+Ben
+Ticket(owner: "Cai")
+```
+
+```ngbl fails
+resource record Ticket
+    owner: Text
+end record
+function redeem(give ticket: Ticket) returns Text
+    return owner of ticket
+end function
+let ticket = Ticket(owner: "Ana")
+show redeem(give ticket)
+show ticket
+```
+
+```ngbl fails
+resource record Ticket
+    owner: Text
+end record
+let ticket = Ticket(owner: "Ana")
+let copy = ticket
 ```
 
 ## Using other files
