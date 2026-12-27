@@ -16,7 +16,8 @@ another platform; it does not establish Linux support.
 `tests/reference.rs` extracts every `ngbl` fence from the
 [versioned language reference](../reference/language.md) and checks each program
 through the compiler frontend. Use `ngbl fails` for a program that must be
-rejected. For examples with expected output, put a `text` fence immediately after
+rejected. For a program in several files, write each used file in an
+`ngbl file <name>` fence, then the start file in an `ngbl start` fence. For examples with expected output, put a `text` fence immediately after
 the `ngbl` fence, separated by a blank line. The test runs those examples with
 `langible run` and compares stdout exactly, including the final LF.
 
@@ -124,6 +125,25 @@ found `try` and `fail` missing from the unknown-statement message. The test for 
 example. The rule that changes made through `change` survive a failure has no test
 until ownership is implemented.
 
+`tests/modules.rs` covers the [module contract](../specs/modules.md) through the CLI
+with several files in a temporary folder: the
+[roster example](../../examples/roster/report.ngbl) and every listed edit to it,
+including an invalid import and a type mismatch in another file, unusable paths and
+names, missing, unreadable, and circular files, paths from another folder, shared and
+same-named records, helpers that are not listed, runtime errors in used files, the
+call limit, the order of errors, JSON output, a built program without its sources,
+and a changed used file under the run cache. Its first 25 tests failed before
+implementation, 24 because `use` was not a statement and one because an unknown
+character on a later line was reported first. Two of its programs broke existing
+naming and operand rules and were corrected before the feature was committed. The
+test that runs the example in place was added with the example. The test for paths
+that differ in letter case runs only on Windows, and links have no test.
+
+`tests/source_files.rs` calls `compile_files` with files held in memory. It checks
+that each file is read once, that an error carries its file and text, that `compile`
+reports a `use` line as a missing file, and that a chain of 5,000 files compiles on a
+256 KiB stack. It first failed to compile, because the entry point did not exist.
+
 `tests/format.rs` covers `langible format` under the
 [formatter and editor diagnostics contract](../specs/formatter-and-editor-diagnostics.md):
 the specimens, `--check`, exit codes, and files that are already canonical, do not
@@ -135,6 +155,9 @@ first failed because the parser did not mark a new record's `(` and commas. Reco
 declarations and `read` lines were already laid out correctly. The cases for
 [recoverable errors](../specs/recoverable-errors.md) first failed because the parser
 did not mark the `(` of a call after `try` or the `otherwise` line of a `try` block.
+The cases for `use` lines were added after the parser accepted them and passed at once.
+Run against the compiler before modules, all of them failed on the first `use`. One
+checks that `format` neither reads nor changes a used file.
 
 `src/formatter/tests.rs` generates Rust before and after formatting with every
 position replaced by one value, and requires the same Rust or the same diagnostic. It
@@ -192,7 +215,8 @@ neither a database nor network access. Windows x64 is the verified platform.
 `tests/fuzz.rs` runs 3,000 cases by default with seed 42. It alternates between
 random characters, Langible tokens, and edits to sorted `.ngbl` files in
 `examples/` and `benches/workloads/`. Edits delete, duplicate, or swap lines
-or tokens, change indentation, or truncate the source. Each call to
+or tokens, change indentation, or truncate the source. A source with a `use` line
+reports a missing file, because `compile` has no files. Each call to
 `langible::compile` must finish within 30 seconds without panicking and either
 generate Rust or report a positive line and column no later than one line past
 the source. Each case also goes through the formatter. A source that parses must
@@ -243,7 +267,8 @@ release, measured with Rust 1.100.1, it fell from 355 KiB to 239 KiB.
 
 Recoverable errors added four forms, measured on the same day in debug with Rust
 1.100.1: `try` blocks and `otherwise` blocks need 686 KiB, `try` expressions 760 KiB,
-and `try` fallbacks 672 KiB. The largest result, for `if` blocks, was 802 KiB.
+and `try` fallbacks 672 KiB. The largest result, for `if` blocks, was 802 KiB. After
+modules were added, it was 815 KiB.
 
 ## Developer preview
 

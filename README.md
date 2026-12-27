@@ -139,6 +139,15 @@ end try
 This prints `Zed`. A call that could fail without `try` is reported before the
 program runs.
 
+A program can [use other files](docs/specs/modules.md). Each name it needs is listed.
+
+```text
+use Student, find_student from "people.ngbl"
+```
+
+The [roster example](examples/roster/report.ngbl) shares a record and a function
+that can fail between two files.
+
 ## Status
 
 The compiler supports text, checked signed 64-bit integers, arithmetic and integer
@@ -151,7 +160,8 @@ first or last item. Lists can also [hold text](docs/specs/text-lists.md), such a
 place names in a graph. [Named records](docs/specs/records.md) hold fields of
 different types, and lists and dictionaries can hold records. A function can declare
 a [recoverable error](docs/specs/recoverable-errors.md), and every call to it uses
-`try` to handle the failure, replace it with a fallback, or pass it on.
+`try` to handle the failure, replace it with a fallback, or pass it on. A file can
+[use records and functions](docs/specs/modules.md) from other files.
 
 Top-level [`read` declarations](docs/specs/external-inputs.md) accept text or
 integer arguments and load UTF-8 files into ordered dictionaries of names and
@@ -183,6 +193,7 @@ cargo run --locked --offline -- run examples/functions.ngbl
 cargo run --locked --offline -- run examples/dictionaries.ngbl
 cargo run --locked --offline -- run examples/student-roster.ngbl
 cargo run --locked --offline -- run examples/missing-student.ngbl
+cargo run --locked --offline -- run examples/roster/report.ngbl
 ```
 
 The [example](examples/hello.ngbl) updates a text binding and prints:
@@ -237,6 +248,7 @@ defines the layout and the JSON fields.
 - [Dictionary contract](docs/specs/dictionaries.md)
 - [Record contract](docs/specs/records.md)
 - [Recoverable errors contract](docs/specs/recoverable-errors.md)
+- [Module contract](docs/specs/modules.md)
 - [Formatter and editor diagnostics contract](docs/specs/formatter-and-editor-diagnostics.md)
 - [Compiler architecture](docs/architecture/compiler.md)
 - [Developer preview](docs/development/developer-preview.md)

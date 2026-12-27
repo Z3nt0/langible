@@ -23,7 +23,8 @@ Rust syntax or semantic rule.
 
 | Module | Responsibility |
 | --- | --- |
-| `main` | Parse CLI arguments, read UTF-8 source, render user-facing errors; run the compiler on a sized-stack thread |
+| `main` | Parse CLI arguments, read UTF-8 source, find and read used files, render user-facing errors; run the compiler on a sized-stack thread |
+| `files` | Follow `use` lines from the start file, resolve paths, find cycles, and order the parsed files |
 | `lexer` | Recognize tokens and retain source positions |
 | `parser` | Produce source statements, blocks, and expressions; check `end` labels and function-only statements |
 | `formatter` | Lay out the original tokens from the parser's layout marks, and check the result |
@@ -37,7 +38,8 @@ Rust syntax or semantic rule.
 | `format_file` | Replace a source file with its formatted text through a temporary file |
 | `json_diagnostics` | Write a diagnostic and its suggested fix as one line of JSON |
 
-The frontend library has no process or filesystem dependency. `format_file` and
+The frontend library has no process or filesystem dependency. It asks for used files
+through the `SourceFiles` trait, which `main` implements. `format_file` and
 `json_diagnostics` belong to the CLI, not the library. The driver consumes only
 validated generated source. `check` and `format` use the frontend without invoking
 a backend. No source program is executed during `check` or `build`.
@@ -198,6 +200,45 @@ Checked arithmetic and stable-sort behavior were verified against the installed
 Rust 1.96 standard-library documentation. The [performance baseline](../development/performance.md)
 measures dictionary updates, eager stages, and call checks.
 
+## Used files
+
+These implement the [module contract](../specs/modules.md). `compile` takes one source
+text and reads no files. `compile_files` takes the start file and a `SourceFiles`
+value with two functions:
+
+- `identify` returns a value that is equal for two paths to the same file. `None`
+  means the start file. `main` uses
+  [`fs::canonicalize`](https://doc.rust-lang.org/std/fs/fn.canonicalize.html), which
+  follows symbolic links and returns the letter case on disk under Windows.
+- `read` returns the text of a file that was identified and not yet read.
+
+Both receive a path from the start file's folder, with `/` separators and `..`
+already resolved from the text. `main` joins that path to the folder of the start
+file. The start file is identified only when a `use` line is found, so a program in
+one file needs no extra filesystem access.
+
+`files` keeps the files being read in a vector, not on the call stack. It parses one
+`use` line, then reads that file completely before it continues. A file's own lexer
+error waits until its `use` lines have been followed. A file that is reached again
+while it is still in the vector closes a cycle.
+
+Each file has its own parser and the full nesting budget. Files are finished in an
+order where each used file comes before the files that use it. Record identifiers are
+numbered in that order across the program, and the parser receives the identifiers of
+the listed records before it reads the first statement, so types stay copyable. The
+validator checks the files in the same order. It keeps one name table for the current
+file and a list of the declarations of each finished file. A label names a record's
+file only when a message holds two different records with the same name.
+
+All files become one generated Rust program, so the [executable cache](#executable-cache)
+sees every change in a used file that affects the program. A call into another file
+adds that file's name to a runtime error that has none yet, with the `in_file`
+helper. Files cannot form cycles, so an error without a name always comes from the
+file of the called function. Calls within one file generate the same Rust as before.
+
+A `FileError` holds a `Diagnostic`, the used file it belongs to, if any, and that
+file's text, which JSON output needs to suggest a fix.
+
 ## Formatter and editor diagnostics
 
 These implement the
@@ -217,7 +258,8 @@ parser records a `LayoutMark` for the roles that a token alone does not show:
 The parser decides these roles because names such as `if` and `dictionary` are
 contextual. It records marks only for `format`. Marks appear in source order, at most
 one per token. A new construct with a body, a call-like `(`, or a separator needs its
-mark, or `format` gives it the wrong indentation or spacing. The checks below compare
+mark, or `format` gives it the wrong indentation or spacing. A `use` line needs no
+marks, because it has no body and cannot continue on another line. The checks below compare
 tokens, so they do not catch that. `closes_block` marks the end of every statement
 block and record declaration.
 
@@ -232,7 +274,7 @@ the new file over the target. The rename creates a new file, so other hard links
 the old text. On Windows only the read-only attribute is copied. The replacement
 inherits its access control list from the directory.
 
-JSON output uses the same `compile` call and `Diagnostic` as human output, so
+JSON output uses the same `compile_files` call and `Diagnostic` as human output, so
 positions and messages cannot differ. The rejected `==` and `!=` have their own
 `Diagnostic` variant, which is the only one that produces a fix.
 
@@ -307,8 +349,8 @@ program is compiled as usual. The record does not cover changes to the native
 linker or its libraries, or say whether the fallback linker was used. Set
 `LANGIBLE_NO_CACHE` or delete the directory after changing those.
 
-The CLI maps frontend errors back to the original `.ngbl` path and character
-position. Backend failures are reported as toolchain failures without displaying
+The CLI maps frontend errors back to the original `.ngbl` path, of the start file or a
+used file, and character position. Backend failures are reported as toolchain failures without displaying
 generated source or internal stack traces. Generated-program arithmetic and loop count errors
 report their source line and column and exit one. Output failures return nonzero status.
 

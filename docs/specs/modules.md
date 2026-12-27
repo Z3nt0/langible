@@ -1,8 +1,9 @@
 # Modules
 
-Status: approved language contract, 2026-12-27 (not yet implemented). The creator
-approved the recommended option of each decision, D1 to D8. The rules and
-acceptance cases follow those options.
+Status: implemented language contract, 2026-12-27. The creator approved the
+recommended option of each decision, D1 to D8, before implementation.
+`tests/modules.rs` and `tests/source_files.rs` encode the acceptance cases below. The
+[roster example](../../examples/roster/report.ngbl) is the worked example.
 
 This contract extends the [functions and control-flow contract](functions-and-control-flow.md)
 and the file rules of the [first compiler contract](first-compiler.md). It is the
@@ -394,8 +395,8 @@ today, with the same diagnostics and runtime errors.
   generator functions beyond carrying a file identity. Keep that identity out of
   their stack frames, for example as a field of the stage's state.
 
-Update the boundaries in the [compiler architecture](../architecture/compiler.md)
-when this is implemented.
+The [compiler architecture](../architecture/compiler.md#used-files) describes the
+result.
 
 ## Order of work
 

@@ -39,6 +39,11 @@ resource lifetime, and the cost of operations.
 - [Recoverable errors](specs/recoverable-errors.md) let a function declare a failure
   record. Every call that can fail is marked with `try` and says what happens next,
   as in the [missing student example](../examples/missing-student.ngbl).
+- [Modules](specs/modules.md) let a file use records and functions from another file.
+  The [roster example](../examples/roster/report.ngbl) shares a record type between
+  two files and handles a recoverable error. Its tests also produce the diagnostics for
+  an invalid import and a type mismatch across files, which meets the acceptance case
+  of milestone 4.
 - `langible format` rewrites a file in one layout, and
   `langible check --message-format json` reports errors to editors. See the
   [formatter and editor diagnostics contract](specs/formatter-and-editor-diagnostics.md).
@@ -74,12 +79,13 @@ listing it as supported.
 
 ## 4. Model larger programs and typed errors
 
-[Named records](specs/records.md) and [recoverable errors](specs/recoverable-errors.md)
-are implemented. Implement the approved contract for [modules](specs/modules.md),
-and draft variants. Add generic types and functions when a concrete reuse case calls for
-them. Extend the grammar and semantic specification with each accepted slice.
-Exercise a multi-file program that uses a shared type, handles an error, and
-produces a source diagnostic for an invalid import or type mismatch.
+[Named records](specs/records.md), [recoverable errors](specs/recoverable-errors.md),
+and [modules](specs/modules.md) are implemented. The
+[roster example](../examples/roster/report.ngbl) meets the acceptance case: a
+multi-file program that uses a shared type, handles an error, and produces a source
+diagnostic for an invalid import or type mismatch. Draft variants next. Add generic
+types and functions when a concrete reuse case calls for them. Extend the grammar and
+semantic specification with each accepted slice.
 
 ## 5. Define ownership and resource lifetimes
 

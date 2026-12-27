@@ -20,7 +20,8 @@ grouping. The [dictionary contract](specs/dictionaries.md) adds ordered key-valu
 explicit updates, and lookups with a required fallback. The
 [record contract](specs/records.md) adds declared types with named fields, and the
 [recoverable errors contract](specs/recoverable-errors.md) lets a function declare a
-failure that its callers must handle.
+failure that its callers must handle. The [module contract](specs/modules.md) lets a
+file use records and functions from other files.
 Rust-comparable runtime performance is a target. The
 [performance baseline](development/performance.md) meets it for arithmetic but not
 for function calls, list pipelines, or dictionaries.
@@ -59,6 +60,6 @@ network integrations. Rust and the platform linker are build-time requirements.
   installs from source with Cargo. The source is licensed under MIT.
 
 The compiler can check, build, and run `.ngbl` programs using text, integers,
-Booleans, integer and text lists, dictionaries, named records, and recoverable errors. Programs can read
-[arguments and UTF-8 roster files](specs/external-inputs.md). The broader language
+Booleans, integer and text lists, dictionaries, named records, and recoverable errors, in
+one file or several. Programs can read [arguments and UTF-8 roster files](specs/external-inputs.md). The broader language
 specification remains incomplete.

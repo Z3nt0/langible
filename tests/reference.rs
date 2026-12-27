@@ -43,29 +43,35 @@ fn read_fence<'a>(
     panic!("language reference line {opening}: unclosed code fence");
 }
 
-fn check_output(directory: &ExampleDirectory, opening: usize, source: &str, expected: &str) {
+fn invoke(directory: &ExampleDirectory, opening: usize, source: &str, command: &str) -> String {
     let path = directory.0.join(format!("line-{opening}.ngbl"));
     fs::write(&path, source).expect("the example program can be written");
     let output = Command::new(env!("CARGO_BIN_EXE_langible"))
         .env("LANGIBLE_NO_CACHE", "1")
-        .arg("run")
+        .arg(command)
         .arg(path)
         .output()
-        .expect("langible run can be started");
+        .expect("langible can be started");
     let stderr = String::from_utf8(output.stderr).expect("standard error is UTF-8");
     assert!(
         output.status.success(),
-        "language reference line {opening}: langible run failed: {stderr}"
+        "language reference line {opening}: langible {command} failed: {stderr}"
     );
     assert!(
         stderr.is_empty(),
         "language reference line {opening}: unexpected standard error: {stderr}"
     );
-    let stdout = String::from_utf8(output.stdout).expect("standard output is UTF-8");
-    assert_eq!(
-        stdout, expected,
-        "language reference line {opening}: unexpected standard output"
-    );
+    String::from_utf8(output.stdout).expect("standard output is UTF-8")
+}
+
+fn check_program(opening: usize, source: &str) {
+    if let Err(error) = compile(source) {
+        let position = error.position();
+        panic!(
+            "language reference line {opening}: example failed to check at {}:{}: {error}",
+            position.line, position.column
+        );
+    }
 }
 
 #[test]
@@ -88,14 +94,16 @@ fn reference_programs_match_their_documented_behavior() {
         }
         examples += 1;
         match (info.next(), info.next()) {
-            (None, None) => {
-                if let Err(error) = compile(&source) {
-                    let position = error.position();
-                    panic!(
-                        "language reference line {opening}: example failed to check at {}:{}: {error}",
-                        position.line, position.column
-                    );
-                }
+            (None, None) => check_program(opening, &source),
+            (Some("file"), Some(name)) => {
+                check_program(opening, &source);
+                let directory = directory.get_or_insert_with(ExampleDirectory::new);
+                fs::write(directory.0.join(name), source).expect("the used file can be written");
+                continue;
+            }
+            (Some("start"), None) => {
+                let directory = directory.get_or_insert_with(ExampleDirectory::new);
+                invoke(directory, opening, &source, "check");
             }
             (Some("fails"), None) => {
                 assert!(
@@ -104,7 +112,9 @@ fn reference_programs_match_their_documented_behavior() {
                 );
                 continue;
             }
-            _ => panic!("language reference line {opening}: expected 'ngbl' or 'ngbl fails'"),
+            _ => panic!(
+                "language reference line {opening}: expected 'ngbl', 'ngbl fails', 'ngbl file <name>', or 'ngbl start'"
+            ),
         }
 
         while lines.peek().is_some_and(|(_, line)| line.trim().is_empty()) {
@@ -113,11 +123,11 @@ fn reference_programs_match_their_documented_behavior() {
         if matches!(lines.peek(), Some((_, line)) if line.trim() == "```text") {
             let (index, _) = lines.next().expect("the output fence was just found");
             let expected = read_fence(&mut lines, "```", index + 1);
-            check_output(
-                directory.get_or_insert_with(ExampleDirectory::new),
-                opening,
-                &source,
-                &expected,
+            let directory = directory.get_or_insert_with(ExampleDirectory::new);
+            assert_eq!(
+                invoke(directory, opening, &source, "run"),
+                expected,
+                "language reference line {opening}: unexpected standard output"
             );
         }
     }

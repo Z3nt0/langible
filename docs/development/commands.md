@@ -52,6 +52,7 @@ benchmark with `cargo bench --no-run --locked` but does not run measurements.
 | `cargo run --locked --offline -- run examples/tree-traversal.ngbl` | Total folder sizes and count folder levels with recursion |
 | `cargo run --locked --offline -- run examples/student-roster.ngbl` | Read, change, and return named records held in a list |
 | `cargo run --locked --offline -- run examples/missing-student.ngbl` | Look up students by name, and handle, replace, or pass on a failure |
+| `cargo run --locked --offline -- run examples/roster/report.ngbl` | Use a record and a function that can fail from a second file, `people.ngbl` |
 | `cargo run --locked --offline -- run examples/score-report.ngbl` | List the students who meet an editable score cutoff and count them |
 | `cargo run --locked --offline -- run examples/score-report-from-file.ngbl examples/scores.txt 80` | Read the sample roster and show the three students who meet the cutoff |
 | `cargo run --locked --offline -- build examples/hello.ngbl -o target/hello.exe` | Build a standalone Windows executable |
@@ -66,6 +67,10 @@ outputs must have existing parent directories and must not already exist. Withou
 `-o`, `build` replaces the source extension with the platform executable extension
 to choose an output name; it still refuses to overwrite an existing file.
 
+Give `check`, `build`, and `run` the start file of a program in several files. They
+find the others through its [`use` lines](../specs/modules.md). `format` changes only
+the file it is given, so run it on each file.
+
 `format` needs a file that parses, but not one that passes `check`. Neither `format`
 nor JSON output needs `rustc`. The
 [formatter and editor diagnostics contract](../specs/formatter-and-editor-diagnostics.md)
@@ -74,7 +79,7 @@ defines the layout, the JSON fields, and the exit codes.
 To check every checked-in program in Git Bash, run:
 
 ```sh
-for file in examples/*.ngbl benches/workloads/*.ngbl; do
+for file in examples/*.ngbl examples/roster/*.ngbl benches/workloads/*.ngbl; do
     cargo run --quiet --locked --offline -- format "$file" --check
 done
 ```

@@ -22,7 +22,7 @@ baseline and remaining proposals.
 - The reserved names are `let`, `var`, `set`, `to`, `show`, `end`, `true`,
   `false`, `not`, `and`, `or`, `quotient`, and `remainder`. Other words are
   contextual. For example, `is`, `repeat`, `times`, `from`, `take`, `lookup`,
-  `first`, `item`, `record`, `of`, `try`, `fail`, `List`, and `empty` are available as names. The parser
+  `first`, `item`, `record`, `of`, `try`, `fail`, `use`, `List`, and `empty` are available as names. The parser
   recognizes their special meanings in the corresponding forms.
 - A text literal is double-quoted Unicode text. Escape a quote with `\"`, a
   backslash with `\\`, LF with `\n`, CR with `\r`, and a tab with `\t`. Raw
@@ -488,6 +488,63 @@ end function
 show checked(5)
 ```
 
+## Using other files
+
+A `use` line makes records and functions from another file available:
+`use Name, name from "file.ngbl"` or `Use Name, name from "file.ngbl".`. The file
+given to `langible` is the start file, and a file named by a `use` line is a used
+file.
+
+`marks.ngbl`:
+
+```ngbl file marks.ngbl
+record Mark
+    name: Text
+    score: Integer
+end record
+
+function pass_mark() returns Integer
+    return 80
+end function
+
+function has_passed(mark: Mark) returns Boolean
+    return score of mark >= pass_mark()
+end function
+```
+
+The start file, in the same folder:
+
+```ngbl start
+use Mark, has_passed from "marks.ngbl"
+
+for each mark in [Mark(name: "Ana", score: 72), Mark(name: "Ben", score: 91)]
+    if has_passed(mark)
+        show mark
+    end if
+end for
+```
+
+```text
+Mark(name: "Ben", score: 91)
+```
+
+- `use` lines come before every other statement. Each lists the names it needs from
+  one file, on one line. A listed name acts as if it were declared in the current
+  file, so it cannot match another name there.
+- The path is relative to the folder of the file that contains the `use` line. It
+  separates folders with `/`, can use `..` for the parent folder, and ends in
+  `.ngbl`. Absolute paths and `\` are check errors.
+- Every top-level record and function can be used by other files. Names that a file
+  itself brought in with `use` are not passed on.
+- A used file contains only `use` lines, records, and functions. Its functions can
+  still reach everything declared in their own file.
+- Paths that reach the same file on disk name one file, with one type for each
+  record. Records with the same name from different files are different types.
+- Files cannot use each other, directly or through other files.
+
+[Module contract](../specs/modules.md) and
+[two-file roster example](../../examples/roster/report.ngbl).
+
 ## Pipelines
 
 `from item in expression` opens a pipeline expression over a `List of Integer`.
@@ -605,6 +662,11 @@ already have been written. In the table, braces mark substituted values.
 | Failure that nothing handles | `unhandled failure: {record}` | `try` that passed it on, or `fail` |
 | Output write failure | `could not write output` | Displayed expression |
 
+An error at a position in a [used file](#using-other-files) names that file, as a
+path from the start file's folder:
+`runtime error in people.ngbl at <line>:<column>: <message>`. An error in the start
+file names no file.
+
 An unhandled failure shows its record as `show` does. Dictionary error messages
 format keys as in dictionary output, including quotes and escapes for text keys.
 
@@ -637,7 +699,10 @@ Successful commands exit 0. Source, I/O, toolchain, and cleanup errors exit 1.
 Invalid compiler usage exits 2. Program argument errors exit 1.
 `check` and `build` accept no program arguments and open no program input files.
 Source diagnostics have the format
-`<path>:<line>:<column>: error: <message>`. With `--message-format json`, a source
+`<path>:<line>:<column>: error: <message>`, where the path is that of the start file
+or [used file](#using-other-files) that holds the error. `check`, `build`, and `run`
+take the start file and find the others through its `use` lines. `format` changes only
+the file it is given. With `--message-format json`, a source
 diagnostic goes to standard output and other errors stay on standard error.
 `format` needs a file that parses, and leaves the file unchanged on any error.
 [CLI contract](../specs/first-compiler.md#commands) and
