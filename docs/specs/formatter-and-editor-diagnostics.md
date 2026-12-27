@@ -1,8 +1,6 @@
 # Formatter and editor diagnostics
 
-Status: draft, awaiting approval, 2026-12-27. Nothing in this document is
-implemented. The first option of each decision is the recommendation, and the
-rules above the decisions assume it.
+Status: approved tooling contract, 2026-12-27.
 
 This contract covers the tooling named in [roadmap](../roadmap.md) milestone 9,
 "a formatter and editor diagnostics":
@@ -351,7 +349,7 @@ holds JSON.
 
 ## Decisions
 
-Each decision lists the recommended option first, in bold.
+Decisions D1–D16 are approved as recommended. The approved options appear first, in bold.
 
 ### D1. What the formatter may change
 
