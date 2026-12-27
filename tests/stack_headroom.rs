@@ -105,6 +105,14 @@ const NESTINGS: &[Nesting] = &[
         deepest: 127,
     },
     Nesting {
+        name: "changing calls",
+        prefix: "function f(n: Integer, change m: List of Integer) returns Integer\n return n\nend function\nvar m = [1]\nshow ",
+        opening: "f(",
+        middle: "1",
+        closing: ", change m)",
+        deepest: 127,
+    },
+    Nesting {
         name: "quotients",
         prefix: "show ",
         opening: "quotient(1, ",

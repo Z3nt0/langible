@@ -111,6 +111,13 @@ fn token_soup(rng: &mut SplitMix64) -> String {
             "with",
         ],
         &[
+            "change",
+            "change x",
+            "change x:",
+            "(change x,",
+            "(x, change",
+        ],
+        &[
             "read",
             "Read",
             "argument",
