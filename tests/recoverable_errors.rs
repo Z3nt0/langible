@@ -40,6 +40,7 @@ fn run(source: &str, stdout: &str, stderr: &str) {
         .arg("run")
         .arg(&path)
         .env("RUST_BACKTRACE", "1")
+        .env("LANGIBLE_NO_CACHE", "1")
         .output()
         .expect("run compiler");
     fs::remove_file(path).expect("clean up source");
