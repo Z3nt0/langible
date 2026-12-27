@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use crate::Position;
 use crate::ast::{BinaryOperator, ItemType, ListEnd, Record, Type, Update};
 use crate::validate::{
     Argument, BindingId, FieldId, FunctionId, TypedExpression, TypedStage, ValidatedFunction,
@@ -324,126 +325,44 @@ fn main() -> ExitCode {
 "#;
 
 fn expression(value: &TypedExpression) -> String {
-    let line = value.position.line;
-    let column = value.position.column;
+    let position = value.position;
     match &value.value {
-        Value::Text(text) => format!("{text:?}"),
-        Value::Integer(number) if *number == i64::MIN => String::from("i64::MIN"),
-        Value::Integer(number) => format!("{number}_i64"),
-        Value::Boolean(value) => format!("{value}"),
-        Value::Binding(BindingId(id)) => {
-            if is_compound(value.kind) {
-                format!("_binding_{id}.clone()")
-            } else {
-                format!("_binding_{id}")
-            }
-        }
-        Value::List(items) => {
-            if items.is_empty() {
-                format!("Vec::<{}>::new()", item_rust_type(value.kind))
-            } else {
-                let items: Vec<_> = items.iter().map(expression).collect();
-                format!("vec![{}]", items.join(", "))
-            }
-        }
-        Value::ListLength(source) => format!(
-            "_ngbl_checked(i64::try_from(({}).len()).ok(), {line}, {column})?",
-            reference(source)
-        ),
-        Value::ListItem { index, source } => format!(
-            "_ngbl_list_item({}, {}, {line}, {column})?",
-            expression(index),
-            reference(source)
-        ),
-        Value::EndItem { end, source } => end_item(*end, source, line, column),
+        Value::Text(text) => text_literal(text),
+        Value::Integer(number) => integer_literal(*number),
+        Value::Boolean(value) => value.to_string(),
+        Value::Binding(id) => binding(value.kind, *id),
+        Value::List(items) => list_literal(value.kind, items),
+        Value::ListLength(source) => list_length(source, position),
+        Value::ListItem { index, source } => list_item(index, source, position),
+        Value::EndItem { end, source } => end_item(*end, source, position),
         Value::Append {
             source,
             value: item,
         } => list_append(value.kind, source, item),
-        Value::RemoveEnd { source, end } => list_removal(source, *end, line, column),
+        Value::RemoveEnd { source, end } => list_removal(source, *end, position),
         Value::Dictionary(entries) => dictionary(value.kind, entries),
         Value::Lookup {
             key,
             source,
             fallback,
-        } => format!(
-            "(match _ngbl_lookup({}, {}) {{ Some(_value) => _value, None => {} }})",
-            expression(key),
-            reference(source),
-            expression(fallback)
-        ),
-        Value::HasKey { source, key } => format!(
-            "_ngbl_index({}, {}).is_some()",
-            reference(source),
-            expression(key)
-        ),
+        } => dictionary_lookup(key, source, fallback),
+        Value::HasKey { source, key } => membership(source, key),
         Value::Update {
             source,
             key,
             operation,
-        } => {
-            format!(
-                "{{\nlet mut _entries = {};\n_ngbl_update(&mut _entries, {}, {}, {line}, {column})?;\n_entries\n}}",
-                expression(source),
-                expression(key),
-                update_operation(operation)
-            )
-        }
-        Value::Negate(inner) => format!(
-            "_ngbl_checked(({}).checked_neg(), {line}, {column})?",
-            expression(inner)
-        ),
-        Value::Not(inner) => format!("(!{})", expression(inner)),
+        } => dictionary_update(source, key, operation, position),
+        Value::Negate(operand) => negation(operand, position),
+        Value::Not(operand) => inversion(operand),
         Value::Call {
-            function: FunctionId(function),
+            function,
             arguments,
-        } => {
-            let mut arguments: Vec<_> = arguments
-                .iter()
-                .map(|argument| {
-                    if is_compound(argument.kind) {
-                        reference(argument)
-                    } else {
-                        expression(argument)
-                    }
-                })
-                .collect();
-            arguments.push(format!("_ngbl_enter(_depth, {line}, {column})?"));
-            format!("_function_{function}({})?", arguments.join(", "))
-        }
+        } => call(*function, arguments, position),
         Value::Binary {
             left,
             operator,
             right,
-        } => {
-            let left = expression(left);
-            let right = expression(right);
-            match operator {
-                BinaryOperator::Add => {
-                    format!("_ngbl_checked(({left}).checked_add({right}), {line}, {column})?")
-                }
-                BinaryOperator::Subtract => {
-                    format!("_ngbl_checked(({left}).checked_sub({right}), {line}, {column})?")
-                }
-                BinaryOperator::Multiply => {
-                    format!("_ngbl_checked(({left}).checked_mul({right}), {line}, {column})?")
-                }
-                BinaryOperator::Divide => {
-                    format!("_ngbl_divide({left}, {right}, {line}, {column})?")
-                }
-                BinaryOperator::Remainder => {
-                    format!("_ngbl_remainder({left}, {right}, {line}, {column})?")
-                }
-                BinaryOperator::Equal => format!("({left} == {right})"),
-                BinaryOperator::NotEqual => format!("({left} != {right})"),
-                BinaryOperator::Less => format!("({left} < {right})"),
-                BinaryOperator::LessEqual => format!("({left} <= {right})"),
-                BinaryOperator::Greater => format!("({left} > {right})"),
-                BinaryOperator::GreaterEqual => format!("({left} >= {right})"),
-                BinaryOperator::And => format!("({left} && {right})"),
-                BinaryOperator::Or => format!("({left} || {right})"),
-            }
-        }
+        } => binary(left, *operator, right, position),
         Value::Record(values) => record_value(value.kind, values),
         Value::Field { source, field } => field_read(value.kind, source, *field),
         Value::Collection {
@@ -454,6 +373,177 @@ fn expression(value: &TypedExpression) -> String {
     }
 }
 
+#[inline(never)]
+fn text_literal(text: &str) -> String {
+    format!("{text:?}")
+}
+
+#[inline(never)]
+fn integer_literal(number: i64) -> String {
+    if number == i64::MIN {
+        return String::from("i64::MIN");
+    }
+    format!("{number}_i64")
+}
+
+#[inline(never)]
+fn binding(kind: Type, BindingId(id): BindingId) -> String {
+    if is_compound(kind) {
+        format!("_binding_{id}.clone()")
+    } else {
+        format!("_binding_{id}")
+    }
+}
+
+#[inline(never)]
+fn list_literal(kind: Type, items: &[TypedExpression]) -> String {
+    if items.is_empty() {
+        return format!("Vec::<{}>::new()", item_rust_type(kind));
+    }
+    let mut values = Vec::with_capacity(items.len());
+    for item in items {
+        values.push(expression(item));
+    }
+    format!("vec![{}]", values.join(", "))
+}
+
+#[inline(never)]
+fn list_length(source: &TypedExpression, Position { line, column }: Position) -> String {
+    format!(
+        "_ngbl_checked(i64::try_from(({}).len()).ok(), {line}, {column})?",
+        reference(source)
+    )
+}
+
+#[inline(never)]
+fn list_item(
+    index: &TypedExpression,
+    source: &TypedExpression,
+    Position { line, column }: Position,
+) -> String {
+    format!(
+        "_ngbl_list_item({}, {}, {line}, {column})?",
+        expression(index),
+        reference(source)
+    )
+}
+
+#[inline(never)]
+fn dictionary_lookup(
+    key: &TypedExpression,
+    source: &TypedExpression,
+    fallback: &TypedExpression,
+) -> String {
+    format!(
+        "(match _ngbl_lookup({}, {}) {{ Some(_value) => _value, None => {} }})",
+        expression(key),
+        reference(source),
+        expression(fallback)
+    )
+}
+
+#[inline(never)]
+fn membership(source: &TypedExpression, key: &TypedExpression) -> String {
+    format!(
+        "_ngbl_index({}, {}).is_some()",
+        reference(source),
+        expression(key)
+    )
+}
+
+#[inline(never)]
+fn dictionary_update(
+    source: &TypedExpression,
+    key: &TypedExpression,
+    operation: &Update<TypedExpression>,
+    Position { line, column }: Position,
+) -> String {
+    format!(
+        "{{\nlet mut _entries = {};\n_ngbl_update(&mut _entries, {}, {}, {line}, {column})?;\n_entries\n}}",
+        expression(source),
+        expression(key),
+        update_operation(operation)
+    )
+}
+
+#[inline(never)]
+fn negation(operand: &TypedExpression, Position { line, column }: Position) -> String {
+    format!(
+        "_ngbl_checked(({}).checked_neg(), {line}, {column})?",
+        expression(operand)
+    )
+}
+
+#[inline(never)]
+fn inversion(operand: &TypedExpression) -> String {
+    format!("(!{})", expression(operand))
+}
+
+#[inline(never)]
+fn call(
+    FunctionId(function): FunctionId,
+    arguments: &[TypedExpression],
+    Position { line, column }: Position,
+) -> String {
+    let mut values = Vec::with_capacity(arguments.len() + 1);
+    for argument in arguments {
+        values.push(if is_compound(argument.kind) {
+            reference(argument)
+        } else {
+            expression(argument)
+        });
+    }
+    values.push(format!("_ngbl_enter(_depth, {line}, {column})?"));
+    format!("_function_{function}({})?", values.join(", "))
+}
+
+#[inline(never)]
+fn binary(
+    left: &TypedExpression,
+    operator: BinaryOperator,
+    right: &TypedExpression,
+    position: Position,
+) -> String {
+    let left = expression(left);
+    let right = expression(right);
+    binary_operation(&left, operator, &right, position)
+}
+
+#[inline(never)]
+fn binary_operation(
+    left: &str,
+    operator: BinaryOperator,
+    right: &str,
+    Position { line, column }: Position,
+) -> String {
+    match operator {
+        BinaryOperator::Add => {
+            format!("_ngbl_checked(({left}).checked_add({right}), {line}, {column})?")
+        }
+        BinaryOperator::Subtract => {
+            format!("_ngbl_checked(({left}).checked_sub({right}), {line}, {column})?")
+        }
+        BinaryOperator::Multiply => {
+            format!("_ngbl_checked(({left}).checked_mul({right}), {line}, {column})?")
+        }
+        BinaryOperator::Divide => {
+            format!("_ngbl_divide({left}, {right}, {line}, {column})?")
+        }
+        BinaryOperator::Remainder => {
+            format!("_ngbl_remainder({left}, {right}, {line}, {column})?")
+        }
+        BinaryOperator::Equal => format!("({left} == {right})"),
+        BinaryOperator::NotEqual => format!("({left} != {right})"),
+        BinaryOperator::Less => format!("({left} < {right})"),
+        BinaryOperator::LessEqual => format!("({left} <= {right})"),
+        BinaryOperator::Greater => format!("({left} > {right})"),
+        BinaryOperator::GreaterEqual => format!("({left} >= {right})"),
+        BinaryOperator::And => format!("({left} && {right})"),
+        BinaryOperator::Or => format!("({left} || {right})"),
+    }
+}
+
+#[inline(never)]
 fn dictionary(kind: Type, entries: &[(TypedExpression, TypedExpression)]) -> String {
     let mut rust = format!(
         "{{\nlet mut _entries: {} = _NgblDictionary::with_capacity({});\n",
@@ -473,7 +563,8 @@ fn dictionary(kind: Type, entries: &[(TypedExpression, TypedExpression)]) -> Str
     rust
 }
 
-fn end_item(end: ListEnd, source: &TypedExpression, line: usize, column: usize) -> String {
+#[inline(never)]
+fn end_item(end: ListEnd, source: &TypedExpression, Position { line, column }: Position) -> String {
     format!(
         "_ngbl_end_item({}, {}, {line}, {column})?",
         reference(source),
@@ -481,6 +572,7 @@ fn end_item(end: ListEnd, source: &TypedExpression, line: usize, column: usize) 
     )
 }
 
+#[inline(never)]
 fn list_append(kind: Type, source: &TypedExpression, item: &TypedExpression) -> String {
     format!(
         "{{\nlet mut _items: {} = {};\nlet _value: {} = {};\n_items.push(_value);\n_items\n}}",
@@ -491,7 +583,12 @@ fn list_append(kind: Type, source: &TypedExpression, item: &TypedExpression) -> 
     )
 }
 
-fn list_removal(source: &TypedExpression, end: ListEnd, line: usize, column: usize) -> String {
+#[inline(never)]
+fn list_removal(
+    source: &TypedExpression,
+    end: ListEnd,
+    Position { line, column }: Position,
+) -> String {
     format!(
         "{{\nlet mut _items: {} = {};\n_ngbl_remove_end(&mut _items, {}, {line}, {column})?;\n_items\n}}",
         source.kind.rust_type(),
@@ -517,6 +614,7 @@ fn is_compound(kind: Type) -> bool {
     matches!(kind, Type::List(_) | Type::Dictionary(..) | Type::Record(_))
 }
 
+#[inline(never)]
 fn update_operation(operation: &Update<TypedExpression>) -> String {
     match operation {
         Update::Add(entry) => format!("_NgblUpdate::Add({})", expression(entry)),
@@ -525,6 +623,7 @@ fn update_operation(operation: &Update<TypedExpression>) -> String {
     }
 }
 
+#[inline(never)]
 fn collection(
     BindingId(item): BindingId,
     source: &TypedExpression,
@@ -558,14 +657,16 @@ fn collection(
     rust
 }
 
+#[inline(never)]
 fn record_value(kind: Type, values: &[(FieldId, TypedExpression)]) -> String {
-    let fields: Vec<_> = values
-        .iter()
-        .map(|(FieldId(field), value)| format!("_field_{field}: {}", expression(value)))
-        .collect();
+    let mut fields = Vec::with_capacity(values.len());
+    for (FieldId(field), value) in values {
+        fields.push(format!("_field_{field}: {}", expression(value)));
+    }
     format!("{} {{ {} }}", kind.rust_type(), fields.join(", "))
 }
 
+#[inline(never)]
 fn field_read(kind: Type, source: &TypedExpression, field: FieldId) -> String {
     match place(source) {
         Some(source) if is_compound(kind) => format!("{}.clone()", field_place(&source, field)),
@@ -633,6 +734,7 @@ fn assignment(target: &str, value: &TypedExpression) -> String {
     update_in_place(target, value).unwrap_or_else(|| format!("{target} = {};\n", expression(value)))
 }
 
+#[inline(never)]
 fn update_in_place(target: &str, value: &TypedExpression) -> Option<String> {
     let source = match &value.value {
         Value::Update { source, .. }
@@ -664,6 +766,7 @@ fn update_in_place(target: &str, value: &TypedExpression) -> Option<String> {
     }
 }
 
+#[inline(never)]
 fn loop_source(source: &TypedExpression, body: &[ValidatedStatement]) -> String {
     let entries = if matches!(source.kind, Type::Dictionary(..)) {
         ".entries"
@@ -693,47 +796,13 @@ fn returned(value: &TypedExpression, bindings: &Bindings) -> String {
 fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Bindings) {
     for statement in body {
         match statement {
-            ValidatedStatement::ReadArgument {
-                id: BindingId(id),
-                index,
-                kind,
-            } => {
-                let method = match kind {
-                    ItemType::Text => "text",
-                    ItemType::Integer => "integer",
-                    ItemType::Record(_) => unreachable!("arguments are read as Text or Integer"),
-                };
-                rust.push_str(&format!(
-                    "let _binding_{id} = _READS[{index}].{method}(_args)?;\n"
-                ));
+            ValidatedStatement::ReadArgument { id, index, kind } => {
+                argument_read(rust, *id, *index, *kind);
             }
-            ValidatedStatement::ReadFile {
-                id: BindingId(id),
-                path,
-                position,
-            } => {
-                rust.push_str(&format!(
-                    "let _binding_{id} = _ngbl_read_file({}, {}, {})?;\n",
-                    expression(path),
-                    position.line,
-                    position.column
-                ));
+            ValidatedStatement::ReadFile { id, path, position } => {
+                file_read(rust, *id, path, *position);
             }
-            ValidatedStatement::Declare {
-                id: BindingId(id),
-                value,
-            } => {
-                let mutable = if bindings.updated.contains(&BindingId(*id)) {
-                    "mut "
-                } else {
-                    ""
-                };
-                rust.push_str(&format!(
-                    "let {mutable}_binding_{id}: {} = {};\n",
-                    value.kind.rust_type(),
-                    expression(value)
-                ));
-            }
+            ValidatedStatement::Declare { id, value } => declaration(rust, *id, value, bindings),
             ValidatedStatement::Set { id, value } => {
                 rust.push_str(&assignment(&format!("_binding_{}", id.0), value));
             }
@@ -741,36 +810,13 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                 let target = field_place(&format!("_binding_{}", id.0), *field);
                 rust.push_str(&assignment(&target, value));
             }
-            ValidatedStatement::Show(value) => {
-                let operation = match value.kind {
-                    Type::Text | Type::Integer | Type::Boolean => {
-                        format!("writeln!(_output, \"{{}}\", {})", expression(value))
-                    }
-                    Type::List(_) => {
-                        format!("_ngbl_show_list(_output, {})", reference(value))
-                    }
-                    Type::Dictionary(..) => {
-                        format!("_ngbl_show_dictionary(_output, {})", reference(value))
-                    }
-                    Type::Record(_) => {
-                        format!(
-                            "writeln!(_output, \"{{}}\", ({}).field())",
-                            reference(value)
-                        )
-                    }
-                };
-                rust.push_str(&format!(
-                    "{operation}.map_err(|_| _ngbl_error({}, {}, \"could not write output\"))?;\n",
-                    value.position.line, value.position.column
-                ));
-            }
+            ValidatedStatement::Show(value) => show(rust, value),
             ValidatedStatement::If {
                 branches,
                 else_body,
             } => {
                 for (index, branch) in branches.iter().enumerate() {
-                    let keyword = if index == 0 { "if" } else { "} else if" };
-                    rust.push_str(&format!("{keyword} {} {{\n", expression(&branch.condition)));
+                    branch_header(rust, index, &branch.condition);
                     statements(rust, &branch.body, bindings);
                 }
                 if let Some(body) = else_body {
@@ -785,29 +831,17 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
                 rust.push_str("}\n");
             }
             ValidatedStatement::Repeat { count, body } => {
-                rust.push_str(&format!(
-                    "{{\nlet _count: i64 = {};\nif _count < 0 {{ return Err(_ngbl_error({}, {}, \"repeat count must not be negative\")); }}\nfor _ in 0.._count {{\n",
-                    expression(count),
-                    count.position.line,
-                    count.position.column
-                ));
+                repeat_header(rust, count);
                 statements(rust, body, bindings);
                 rust.push_str("}\n}\n");
             }
             ValidatedStatement::ForEach {
-                item: BindingId(item),
+                item,
                 value,
                 source,
                 body,
             } => {
-                let pattern = match value {
-                    Some(BindingId(value)) => format!("(_binding_{item}, _binding_{value})"),
-                    None => format!("_binding_{item}"),
-                };
-                rust.push_str(&format!(
-                    "{{\nlet _source = {};\nfor {pattern} in _source {{\n",
-                    loop_source(source, body)
-                ));
+                loop_header(rust, *item, *value, &loop_source(source, body));
                 statements(rust, body, bindings);
                 rust.push_str("}\n}\n");
             }
@@ -816,6 +850,103 @@ fn statements(rust: &mut String, body: &[ValidatedStatement], bindings: &Binding
             }
         }
     }
+}
+
+#[inline(never)]
+fn argument_read(rust: &mut String, BindingId(id): BindingId, index: usize, kind: ItemType) {
+    let method = match kind {
+        ItemType::Text => "text",
+        ItemType::Integer => "integer",
+        ItemType::Record(_) => unreachable!("arguments are read as Text or Integer"),
+    };
+    rust.push_str(&format!(
+        "let _binding_{id} = _READS[{index}].{method}(_args)?;\n"
+    ));
+}
+
+#[inline(never)]
+fn file_read(
+    rust: &mut String,
+    BindingId(id): BindingId,
+    path: &TypedExpression,
+    Position { line, column }: Position,
+) {
+    rust.push_str(&format!(
+        "let _binding_{id} = _ngbl_read_file({}, {line}, {column})?;\n",
+        expression(path)
+    ));
+}
+
+#[inline(never)]
+fn declaration(rust: &mut String, id: BindingId, value: &TypedExpression, bindings: &Bindings) {
+    let mutable = if bindings.updated.contains(&id) {
+        "mut "
+    } else {
+        ""
+    };
+    rust.push_str(&format!(
+        "let {mutable}_binding_{}: {} = {};\n",
+        id.0,
+        value.kind.rust_type(),
+        expression(value)
+    ));
+}
+
+#[inline(never)]
+fn show(rust: &mut String, value: &TypedExpression) {
+    let operation = match value.kind {
+        Type::Text | Type::Integer | Type::Boolean => {
+            format!("writeln!(_output, \"{{}}\", {})", expression(value))
+        }
+        Type::List(_) => {
+            format!("_ngbl_show_list(_output, {})", reference(value))
+        }
+        Type::Dictionary(..) => {
+            format!("_ngbl_show_dictionary(_output, {})", reference(value))
+        }
+        Type::Record(_) => {
+            format!(
+                "writeln!(_output, \"{{}}\", ({}).field())",
+                reference(value)
+            )
+        }
+    };
+    rust.push_str(&format!(
+        "{operation}.map_err(|_| _ngbl_error({}, {}, \"could not write output\"))?;\n",
+        value.position.line, value.position.column
+    ));
+}
+
+#[inline(never)]
+fn branch_header(rust: &mut String, index: usize, condition: &TypedExpression) {
+    let keyword = if index == 0 { "if" } else { "} else if" };
+    rust.push_str(&format!("{keyword} {} {{\n", expression(condition)));
+}
+
+#[inline(never)]
+fn repeat_header(rust: &mut String, count: &TypedExpression) {
+    rust.push_str(&format!(
+        "{{\nlet _count: i64 = {};\nif _count < 0 {{ return Err(_ngbl_error({}, {}, \"repeat count must not be negative\")); }}\nfor _ in 0.._count {{\n",
+        expression(count),
+        count.position.line,
+        count.position.column
+    ));
+}
+
+#[inline(never)]
+fn loop_header(
+    rust: &mut String,
+    BindingId(item): BindingId,
+    value: Option<BindingId>,
+    source: &str,
+) {
+    let pattern = match value {
+        Some(BindingId(value)) => format!("(_binding_{item}, _binding_{value})"),
+        None => format!("_binding_{item}"),
+    };
+    rust.push_str(&format!(
+        "{{\nlet _source = {source};\nfor {pattern} in _source {{\n"
+    ));
 }
 
 fn record(rust: &mut String, record: &Record) {
