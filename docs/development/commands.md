@@ -18,6 +18,14 @@ Cargo.lock is committed. There are no third-party dependencies, so these command
 do not require registry access. The native-execution tests require `rustc` and a
 working platform linker.
 
+## Continuous verification
+
+On pushes to `main` and pull requests, [CI](../../.github/workflows/ci.yml)
+runs formatting, Clippy, tests, benchmark compilation, and the hello example on
+Windows using Rust 1.96.0. A non-blocking Linux job runs the same commands as a
+platform assessment; it does not establish Linux support. CI compiles the
+benchmark with `cargo bench --no-run --locked` but does not run measurements.
+
 ## Langible commands
 
 | Command | Purpose |

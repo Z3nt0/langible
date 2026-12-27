@@ -1,7 +1,15 @@
 # Verification
 
 Run the configured build, tests, lint, typecheck, and formatting commands in the
-[command reference](commands.md). The repository has no CI workflow yet.
+[command reference](commands.md).
+
+## Continuous verification
+
+The [CI workflow](../../.github/workflows/ci.yml) runs on pushes to `main` and
+pull requests. Its Windows job checks formatting and Clippy, runs the tests,
+compiles the benchmark without measuring it, and runs the hello example with
+Rust 1.96.0. A separate non-blocking Linux job runs the same checks to assess
+another platform; it does not establish Linux support.
 
 ## Executable acceptance tests
 
