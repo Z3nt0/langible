@@ -1,9 +1,9 @@
 # Ownership and resource lifetimes
 
-Status: draft, awaiting approval. Nothing here is implemented. No decision below
-is approved yet.
+Status: approved language contract, 2026-12-27 (not yet implemented). The creator
+approved the recommended option of each decision, D1 to D10.
 
-This contract drafts [roadmap milestone 5](../roadmap.md#5-define-ownership-and-resource-lifetimes):
+This contract covers [roadmap milestone 5](../roadmap.md#5-define-ownership-and-resource-lifetimes):
 which values copy or move, how shared and exclusive borrows work, and when
 resources are released. It starts from today's
 [list](numbers-and-collections.md#integer-lists), [text list](text-lists.md),
@@ -44,7 +44,7 @@ is a hypothesis to evaluate with them.
   only where a program cannot tell the difference.
 - **Second-class borrows.** Racordon et al. (2022) describe mutable value
   semantics, where values stay independent and, in the strictest form, references
-  are created only at function boundaries and cannot be stored. This draft
+  are created only at function boundaries and cannot be stored. This contract
   follows that model and adds one local, read-only view (D6).
 - **Named parameter modes.** Swift names borrowing and consuming parameters with
   words (SE-0377) and has types that cannot be copied (SE-0390).
@@ -217,7 +217,8 @@ words: `Function redeem(give ticket: Ticket) returns Text:`,
 
 ## Decisions
 
-Each decision lists the recommended option first, in bold.
+Each decision lists the approved option first, in bold. The other options are
+kept as the alternatives considered.
 
 ### D1. What moves
 

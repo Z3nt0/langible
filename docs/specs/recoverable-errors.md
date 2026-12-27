@@ -1,11 +1,11 @@
 # Recoverable errors
 
-Status: draft, awaiting approval, 2026-12-27. Nothing here is implemented. Each
-decision, D1 to D10, lists the recommended option first. The rules and acceptance
-cases assume every recommended option.
+Status: approved language contract, 2026-12-27 (not yet implemented). The creator
+approved the recommended option of each decision, D1 to D10. The rules and
+acceptance cases follow those options.
 
 This contract extends the [functions and control-flow contract](functions-and-control-flow.md)
-and depends on [named records](records.md). It is the second of three drafts for
+and depends on [named records](records.md). It is the second of three contracts for
 [roadmap milestone 4](../roadmap.md#4-model-larger-programs-and-typed-errors). The
 [worked example](modules.md#worked-example) handles a failure raised in another
 file.
@@ -172,7 +172,8 @@ failure on unless `(` follows it. Write `(fail)` for a binding with that name.
 
 ## Decisions
 
-Each decision lists the recommended option first, in bold.
+Each decision lists the approved option first, in bold. The other options are
+kept as the alternatives considered.
 
 ### D1. What a failure carries
 

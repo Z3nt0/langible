@@ -1,12 +1,12 @@
 # Modules
 
-Status: draft, awaiting approval, 2026-12-27. Nothing here is implemented. Each
-decision, D1 to D8, lists the recommended option first. The rules and acceptance
-cases assume every recommended option.
+Status: approved language contract, 2026-12-27 (not yet implemented). The creator
+approved the recommended option of each decision, D1 to D8. The rules and
+acceptance cases follow those options.
 
 This contract extends the [functions and control-flow contract](functions-and-control-flow.md)
 and the file rules of the [first compiler contract](first-compiler.md). It is the
-last of three drafts for [roadmap milestone 4](../roadmap.md#4-model-larger-programs-and-typed-errors),
+last of three contracts for [roadmap milestone 4](../roadmap.md#4-model-larger-programs-and-typed-errors),
 after [named records](records.md) and [recoverable errors](recoverable-errors.md).
 
 ## Problem
@@ -30,7 +30,7 @@ rules the project already has.
 ## Worked example
 
 This program shares a record type between two files, handles a recoverable error,
-and is the common example for all three drafts.
+and is the common example for all three contracts.
 
 `people.ngbl`:
 
@@ -186,7 +186,8 @@ or `Use` is its first word, which is a syntax error today.
 
 ## Decisions
 
-Each decision lists the recommended option first, in bold.
+Each decision lists the approved option first, in bold. The other options are
+kept as the alternatives considered.
 
 ### D1. Import wording
 
