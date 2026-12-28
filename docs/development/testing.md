@@ -9,7 +9,18 @@ The [CI workflow](../../.github/workflows/ci.yml) runs on pushes to `main` and
 pull requests. Its Windows job checks formatting and Clippy, runs the tests,
 compiles the benchmark without measuring it, and runs the hello example with
 Rust 1.96.0. A separate non-blocking Linux job runs the same checks to assess
-another platform; it does not establish Linux support.
+another platform; it does not establish Linux support. A third job tests the
+contribution rules.
+
+## Contribution rules
+
+`.github/scripts/contribution-rules.test.cjs` covers the
+[pull request rules](../../CONTRIBUTING.md#pull-request-rules) with a fake GitHub
+client. It checks that the unedited pull request template fails every description
+rule, that a fourth open pull request is closed, that vouched contributors,
+maintainers, and bots get their exemptions, and when the daily sweep labels,
+unlabels, or closes a pull request. It does not call GitHub, so the workflows'
+permissions and triggers are verified only on GitHub.
 
 ## Executable acceptance tests
 

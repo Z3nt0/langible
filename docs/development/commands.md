@@ -27,6 +27,15 @@ runs formatting, Clippy, tests, benchmark compilation, and the hello example on
 Windows using Rust 1.96.0. A non-blocking Linux job runs the same commands as a
 platform assessment; it does not establish Linux support. CI compiles the
 benchmark with `cargo bench --no-run --locked` but does not run measurements.
+A separate job runs the contribution rules tests.
+
+## Contribution rules
+
+| Command | Purpose |
+| --- | --- |
+| `node --test .github/scripts/contribution-rules.test.cjs` | Test the scripts that enforce the [pull request rules](../../CONTRIBUTING.md#pull-request-rules) |
+
+The test uses only Node's built-in test runner and needs no packages.
 
 ## Langible commands
 
