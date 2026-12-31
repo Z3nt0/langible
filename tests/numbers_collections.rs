@@ -118,6 +118,27 @@ fn runs_the_sentence_pipeline_example_verbatim() {
 }
 
 #[test]
+fn runs_the_collections_example_verbatim() {
+    assert_output(
+        include_str!("../examples/collections.ngbl"),
+        "[96, 89]\n[89, 96]\n[72, 91, 84]\n",
+    );
+}
+
+#[test]
+fn runs_the_numbers_example_verbatim() {
+    assert_output(
+        include_str!("../examples/numbers.ngbl"),
+        "1\n36\n-2\ntrue\n",
+    );
+}
+
+#[test]
+fn runs_the_linear_search_example_verbatim() {
+    assert_output(include_str!("../examples/linear-search.ngbl"), "2\n0\n0\n");
+}
+
+#[test]
 fn sentence_stages_use_current_items_and_preserve_the_source() {
     assert_output(
         "Let results be [2, 3, 3].\nlet result = 99\nFrom results:\n    Add -1 to each result.\n    Keep results of at least 2.\n    Save as adjusted.\nEnd.\nShow adjusted.\nShow results.\nShow result.",

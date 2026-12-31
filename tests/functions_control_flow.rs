@@ -637,3 +637,11 @@ fn long_else_if_chains_do_not_consume_the_nesting_budget() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn runs_the_functions_example_verbatim() {
+    assert_output(
+        include_str!("../examples/functions.ngbl"),
+        "175\n[91]\nC\nA\nB\n3\n2\n1\n",
+    );
+}
