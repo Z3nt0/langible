@@ -438,3 +438,12 @@ show joined(own_list(values), [])
         "",
     );
 }
+
+#[test]
+fn runs_the_frequency_counting_example_verbatim() {
+    run(
+        include_str!("../examples/frequency-counting.ngbl"),
+        "{72 to 3, 91 to 2, 84 to 1}\n{}\n",
+        "",
+    );
+}
